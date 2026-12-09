@@ -1,6 +1,16 @@
 import type { ReactNode } from 'react';
 
 const shapes:Record<string,ReactNode>={
+  gallery:<><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h9m0-3h9"/></>,
+  previous:<path d="m15 5-7 7 7 7"/>,
+  next:<path d="m9 5 7 7-7 7"/>,
+  add:<path d="M12 4v16M4 12h16"/>,
+  remove:<><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7"/></>,
+  play:<path d="m7 4 13 8-13 8z"/>,
+  platform:<><path d="m2 15 6-9h14l-6 9zM2 15v3h14l6-9V6"/><path d="m6 10h13M12 6l-6 9m11-9-6 9"/></>,
+  orbit:<><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-30 12 12)"/><circle cx="12" cy="12" r="4"/></>,
+  sculpt:<><ellipse cx="12" cy="17" rx="8" ry="3"/><path d="M12 2v12m-4-4 4 4 4-4"/></>,
+  shade:<><path d="M9 16c-4 0-7-3-6-7s6-7 11-6c4 1 5 4 4 7M7 15c-2-3 2-4 3-2s-2 6 1 7"/><path d="M18 11v10m-3-7 3-3 3 3m-6 4 3 3 3-3"/></>,
   lasso:<><path d="M9 17c-4-1-7-5-5-9s9-6 14-3 5 8 1 10-8 3-11 1c-3-2-1-5 1-4 3 1 1 7 5 8l3-1"/></>,
   spray:<>{[[6,14],[10,7],[12,12],[15,16],[17,6],[20,11],[7,20],[3,9]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r={i%3===0?1.75:1.1} fill="currentColor" stroke="none"/>)}</>,
   connect:<><path d="m5 17 6-11 8 9"/><circle cx="5" cy="17" r="2"/><circle cx="11" cy="6" r="2"/><circle cx="19" cy="15" r="2"/></>,

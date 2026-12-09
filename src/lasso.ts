@@ -5,8 +5,8 @@ type Segment = {a:Point; b:Point};
 
 // Even–odd fill includes boundary points. Only edges spanning the point's Y band
 // participate, so long freehand paths do not require a full scan for every dot.
-export function setLassoDepth(graph:Graph, points:readonly Point[], value:number) {
-  if(points.length<3 || !Number.isFinite(value)) return false;
+export function* visitLasso(graph:Graph, points:readonly Point[], visit:(id:number,tone:number)=>void) {
+  if(points.length<3) return false;
   const first=points[0], second=points.find(p=>p.x!==first.x || p.y!==first.y);
   if(!second || !points.some(p=>Math.abs((second.x-first.x)*(p.y-first.y)-(second.y-first.y)*(p.x-first.x))>1e-8)) return false;
   let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
@@ -32,12 +32,20 @@ export function setLassoDepth(graph:Graph, points:readonly Point[], value:number
     }
     return inside;
   }
-  const depth=graph.depthSpan*Math.max(0,Math.min(100,value))/100;
   const dots=graph.dots;
-  graph.begin();
-  for(let slot=0;slot<dots.count;slot++) {
+  let visited=0;
+  for(const [id,slot] of dots.slots) {
     const i=slot*dots.stride,x=dots.data[i],y=dots.data[i+1];
-    if(x>=left && x<=right && y>=bottom && y<=top && contains(x,y)) graph.changeDepth(dots.ids[slot],depth);
+    if(x>=left && x<=right && y>=bottom && y<=top && contains(x,y)) visit(id,dots.data[i+4]);
+    if(++visited%512===0) yield;
   }
+}
+
+export function setLassoDepth(graph:Graph,points:readonly Point[],value:number) {
+  if(!Number.isFinite(value)) return false;
+  const depth=graph.depthSpan*Math.max(0,Math.min(100,value))/100;
+  graph.begin();
+  const scan=visitLasso(graph,points,id=>graph.changeDepth(id,depth));
+  while(!scan.next().done) { /* single lasso edit */ }
   return graph.finish();
 }

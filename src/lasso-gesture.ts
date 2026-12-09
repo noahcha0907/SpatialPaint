@@ -1,10 +1,11 @@
 import type { Brush } from './brush.ts';
-import { setLassoDepth, type Point } from './lasso.ts';
+import type { Point } from './lasso.ts';
 import type { StudioRenderer } from './renderer.ts';
 
 export class LassoGesture {
   private points:Point[]=[];
   private hover?:Point;
+  selection?:Point[];
   mode?:Brush['lassoMode'];
   private path:SVGPathElement;
   private start:SVGCircleElement;
@@ -31,22 +32,22 @@ export class LassoGesture {
     this.points.pop();
     if(!this.points.length) this.clear();
   }
-  finish(view:StudioRenderer,value:number) {
-    const changed=this.mode && setLassoDepth(view.graph,this.points,value);
+  complete() {
+    const points=this.points,mode=this.mode;
     this.clear();
-    return changed;
+    if(mode) return points;
   }
   clear() {
-    this.points=[];this.mode=undefined;this.hover=undefined;
+    this.points=[];this.selection=undefined;this.mode=undefined;this.hover=undefined;
     this.path.removeAttribute('d');this.start.setAttribute('r','0');
   }
   draw(view:StudioRenderer,el:HTMLElement) {
-    if(!this.mode) return;
+    if(!this.mode && !this.selection) return;
     const bounds=el.getBoundingClientRect(), scale=view.scale(bounds),origin=view.point(bounds.left,bounds.top);
     const transform=(p:Point)=>[(p.x-origin.x)*scale,(origin.y-p.y)*scale];
-    const points=this.hover ? [...this.points,this.hover] : this.points;
+    const points=this.selection ?? (this.hover ? [...this.points,this.hover] : this.points);
     this.path.setAttribute('d','M'+points.map(p=>transform(p).join(' ')).join(' L')+' Z');
-    const [x,y]=transform(this.points[0]);
+    const [x,y]=transform(points[0]);
     this.start.setAttribute('cx',String(x));this.start.setAttribute('cy',String(y));
     this.start.setAttribute('r',this.mode==='polygon'?'4':'0');
   }

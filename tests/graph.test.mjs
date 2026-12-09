@@ -38,20 +38,26 @@ test('malformed imports are rejected without mutating the current painting',()=>
 test('same seeded linear path has identical particles across frame schedules, including dwell',()=>{
   function draw(fps) {
     const g=new Graph();
+    let emissions=0;
+    const deposit=g.deposit.bind(g);
+    g.deposit=(...args)=>{emissions++;deposit(...args);};
     const stroke=new Stroke(g,{...defaultBrush,rate:240,radius:10},{x:100,y:100,time:0},327);
     for(let i=1;i<=fps;i++) stroke.move({x:100+96*i/fps,y:100,time:1000*i/fps});
     for(let i=1;i<=fps;i++) stroke.move({x:196,y:100,time:1000+1000*i/fps});
-    g.finish();return content(g)[0];
+    g.finish();assert.ok(emissions>=480);return content(g)[0];
   }
-  const base=draw(30);assert.ok(base.length>=480);assert.deepEqual(base,draw(60));assert.deepEqual(base,draw(120));
+  const base=draw(30);assert.ok(base.length>0 && base.length<480);assert.deepEqual(base,draw(60));assert.deepEqual(base,draw(120));
 });
 test('uniform disk covers the expected area and clips at the document boundary',()=>{
   const g=new Graph();
+  const samples=[],deposit=g.deposit.bind(g);
+  g.deposit=(...args)=>{samples.push(args.slice(0,2));return deposit(...args);};
   const stroke=new Stroke(g,{...defaultBrush,radius:50,rate:1600},{x:100,y:100,time:0},123);
   for(let i=1;i<=400;i++) stroke.move({x:100,y:100,time:i*10});
   g.finish();
-  const p=g.snapshot().nodes, inner=p.filter(p=>Math.hypot(p.x-100,p.y-100)<=25);
-  assert.ok(Math.abs(inner.length/p.length-0.25)<0.02);
+  // Coverage rejection favors unpainted rims once the inner disk fills.
+  const p=g.snapshot().nodes, inner=samples.filter(([x,y])=>Math.hypot(x-100,y-100)<=25);
+  assert.ok(Math.abs(inner.length/samples.length-0.25)<0.02);
   assert.ok(p.every(p=>Math.hypot(p.x-100,p.y-100)<=50.0001));
   const edge=new Stroke(g,defaultBrush,{x:0,y:0,time:0},1);
   for(let i=1;i<=10;i++) edge.move({x:0,y:0,time:i*10});

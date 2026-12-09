@@ -30,7 +30,7 @@ Print status earns its space because it changes how the artist interprets the im
 
 ## Review on a real painting
 
-1. Paint a light stroke behind a dark one. Check that the canvas and orbit view are both large enough to inspect the result at the default split.
+1. Paint white over an existing black dot, then spray across the edge of a dense patch. Orbit to see the new white particles in front of the earlier black ones. Repeat with Option held to inspect an in-place replacement. Click **Front** after panning the painting to compare the two views.
 2. Toggle Print Preview while painting. Compare the same passage in all three editors, then close it and check framing and brush state. Try the narrow-window switcher.
 3. Select tools, adjust value and radius, and toggle the preview using the keyboard. Inspect the interface at increased zoom for clipped labels and unreachable controls.
 4. Count permanent headers and labels on the default screen. Remove any that repeat an adjacent control or add no information about the work.

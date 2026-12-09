@@ -1,13 +1,15 @@
-import { Graph } from './graph.ts';
+import { Graph, shapes } from './graph.ts';
+import { ConnectGesture, smoothDab } from './dense-brushes.ts';
+import { BrushWorkQueue, type BrushWork } from './brush-work.ts';
 
-export type Tool = 'spray' | 'connect' | 'smooth' | 'lasso' | 'erase' | 'pan';
+export type Tool = 'spray' | 'connect' | 'smooth' | 'lasso' | 'shade' | 'erase' | 'pan';
 export type Brush = {
-  tool:Tool; value:number; radius:number; rate:number; particle:number;
+  tool:Tool; value:number; radius:number; rate:number; particle:number; depthSpread:number;
   edgeWidth:number; depthReach:number; strength:number; smoothReach:number;
   linkMode:'draw'|'resize'; lassoMode:'freehand'|'polygon';
 };
 export const defaultBrush: Brush = {
-  tool:'spray',value:20,radius:32,rate:600,particle:1.7,
+  tool:'spray',value:20,radius:32,rate:600,particle:3,depthSpread:6,
   edgeWidth:1.9,depthReach:15,strength:22,smoothReach:16,linkMode:'draw',lassoMode:'freehand',
 };
 export type Sample = { x:number; y:number; time:number };
@@ -25,16 +27,49 @@ export function randomStream(seed: number) {
 export class Stroke {
   graph:Graph; brush:Brush; last:Sample; random:()=>number; nextTime:number;
   private untilDab=0;
-  private processed=new Set<number>();
-  constructor(graph:Graph, brush:Brush, start:Sample, seed:number) {
+  private connect?:ConnectGesture;
+  private queue?:BrushWorkQueue;
+  private begun=false;
+  private order=0;
+  readonly replaceOnly:boolean;
+  constructor(graph:Graph, brush:Brush, start:Sample, seed:number, replaceOnly=false,queue?:BrushWorkQueue) {
     this.graph=graph; this.brush={...brush}; this.last=start; this.random=randomStream(seed);
-    this.nextTime=start.time;
-    graph.begin();
+    this.nextTime=start.time;this.queue=queue;
+    this.replaceOnly=brush.tool==='spray' && replaceOnly;
+    if(brush.tool==='connect' && brush.linkMode==='draw')
+      this.connect=new ConnectGesture(brush.depthReach===100 ? Infinity : graph.depthSpan*brush.depthReach/100);
+    this.submit(()=>{
+      this.order=Math.min(16777215,graph.paintOrder+1);
+      graph.begin();this.begun=true;
+      if(this.replaceOnly) this.repaint(start,start);
+    });
     this.move(start);
+  }
+  private submit(work:BrushWork) {
+    if(this.queue) this.queue.submit(this,work);
+    else if(typeof work==='function') work();
+    else while(!work.next().done) { /* synchronous document operation */ }
+  }
+  finish(done:(changed:boolean)=>void) {
+    this.submit(()=>{this.begun=false;done(this.graph.finish());});
+  }
+  cancel() {
+    this.queue?.discard(this);
+    if(this.begun) this.graph.cancel();
+    this.begun=false;
+  }
+  private repaint(start:Sample,end:Sample) {
+    const b=this.brush;
+    this.graph.repaintAlong(start.x,start.y,end.x,end.y,b.radius,b.value/100,b.depthSpread/100,this.order);
   }
   move(end:Sample) {
     const start=this.last, b=this.brush;
     const dt=Math.max(0,end.time-start.time);
+    if(this.replaceOnly) {
+      if(start.x!==end.x || start.y!==end.y) this.submit(()=>this.repaint(start,end));
+      this.last=end;
+      return;
+    }
     if (b.tool==='spray' || b.tool==='smooth') {
       const interval=b.tool==='spray' ? 1000/b.rate : 1000/24;
       // A suspended tab never deposits a backlog of hidden paint.
@@ -57,45 +92,25 @@ export class Stroke {
   }
   private dab(x:number,y:number) {
     const g=this.graph,b=this.brush;
+    if(this.connect) {this.submit(this.connect.dab(g,x,y,b.radius,b.edgeWidth/2));return;}
+    if(b.tool==='smooth') {this.submit(smoothDab(g,x,y,b.radius,b.smoothReach,b.strength));return;}
+    this.submit(()=>this.immediateDab(x,y));
+  }
+  private immediateDab(x:number,y:number) {
+    const g=this.graph,b=this.brush;
     if (b.tool==='spray') {
       const radius=b.radius*Math.sqrt(this.random()), angle=2*Math.PI*this.random();
       const px=x+radius*Math.cos(angle),py=y+radius*Math.sin(angle);
-      if (px>=0 && px<=g.width && py>=0 && py<=g.height) g.add(px,py,b.value*g.depthSpan/100,b.particle);
+      if (px>=0 && px<=g.width && py>=0 && py<=g.height) {
+        const shape=shapes[Math.floor(this.random()*shapes.length)];
+        g.deposit(px,py,b.particle,b.value/100,b.depthSpread/100,shape,this.order);
+      }
       return;
     }
     if(b.tool==='connect' && b.linkMode==='resize') {
       for(const id of g.edgesAt(x,y,b.radius)) g.changeEdgeRadius(id,b.edgeWidth/2);
       return;
     }
-    const hits=g.nearby(x,y,b.radius);
-    if(b.tool==='erase') { for(const p of hits) g.erase(p.id); return; }
-    if(b.tool==='smooth') {
-      if(b.strength===0) return;
-      const changes=hits.map(p=>{
-        const near=g.nearby(p.x,p.y,b.smoothReach);
-        let sum=0,weight=0;
-        for (const q of near) {
-          const w=1/(1+((q.x-p.x)**2+(q.y-p.y)**2)/(b.smoothReach*0.3125)**2); sum+=w*q.d; weight+=w;
-        }
-        const falloff=Math.max(0,1-Math.hypot(x-p.x,y-p.y)/b.radius);
-        return {id:p.id, d:p.d+(sum/weight-p.d)*(b.strength/100)*falloff};
-      });
-      for(const p of changes) g.changeDepth(p.id,p.d);
-      return;
-    }
-    if(b.tool==='connect') {
-      const local=new Set(hits.map(p=>p.id)), proposals:{a:number;b:number;length:number}[]=[];
-      for(const p of hits) {
-        if(this.processed.has(p.id)) continue;
-        this.processed.add(p.id);
-        const maxDepthGap=g.depthSpan*b.depthReach/100;
-        const near=g.nearby(p.x,p.y,18).filter(q=>q.id!==p.id && local.has(q.id) && Math.abs(q.d-p.d)<=maxDepthGap)
-          .map(q=>({a:p.id,b:q.id,length:Math.hypot(q.x-p.x,q.y-p.y,q.d-p.d)}))
-          .sort((a,b)=>a.length-b.length || a.b-b.b);
-        proposals.push(...near.slice(0,4));
-      }
-      proposals.sort((a,b)=>a.length-b.length || a.a-b.a || a.b-b.b);
-      for(const e of proposals) if(g.degree(e.a)<4 && g.degree(e.b)<4) g.connect(e.a,e.b,b.edgeWidth/2);
-    }
+    if(b.tool==='erase') for(const p of g.nearby(x,y,b.radius)) g.erase(p.id);
   }
 }

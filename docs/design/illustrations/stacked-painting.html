@@ -1,0 +1,115 @@
+<div id="stacked-painting">
+  <div class="viz-controls">
+    <button type="button" class="btn" data-action="join" aria-pressed="false">Assemble pieces</button>
+    <button type="button" class="btn" data-action="front" aria-pressed="false">Painting view</button>
+  </div>
+  <svg role="img" aria-labelledby="stacked-title stacked-desc" style="display:block;width:100%">
+    <title id="stacked-title">A dotted ring made from two printed halves on one foot</title>
+    <desc id="stacked-desc">The bottom arc connects to the base and a rear post. The upper arc has a socket that fits over a square peg on that post. Look from the front to see the assembled ring.</desc>
+    <g data-scene></g>
+  </svg>
+  <span class="sr-only" aria-live="polite"></span>
+</div>
+<script>
+(() => {
+  const root=document.getElementById('stacked-painting');
+  const svg=root.querySelector('svg'),scene=root.querySelector('[data-scene]');
+  const join=root.querySelector('[data-action="join"]'),front=root.querySelector('[data-action="front"]');
+  const fg='var(--foreground)',bg='var(--background)',muted='var(--muted-foreground)';
+  const mix=p=>'color-mix(in srgb,'+fg+' '+p+'%,'+bg+')';
+  const state={assembled:false,frontal:false};
+  let lift=27,angle=-0.77,pitch=0.18,frame=0;
+  function draw() {
+    const width=Math.max(290,svg.clientWidth),height=width<430?265:300;
+    svg.setAttribute('viewBox','0 0 '+width+' '+height);
+    svg.style.height=height+'px';
+    const scale=Math.min((height-30)/120,(width-118)/121);
+    const ox=(width-100)*0.49, oy=height-28;
+    const project=([x,y,z])=>{
+      const u=x*Math.cos(angle)-z*Math.sin(angle);
+      const depth=x*Math.sin(angle)+z*Math.cos(angle);
+      return [ox+u*scale,oy+(-y*Math.cos(pitch)+depth*Math.sin(pitch))*scale,y*Math.sin(pitch)+depth*Math.cos(pitch)];
+    };
+    const faces=[];
+    const xy=p=>p[0].toFixed(2)+','+p[1].toFixed(2);
+    function polygon(points,fill) {
+      const pp=points.map(project);
+      faces.push([pp.reduce((s,p)=>s+p[2],0)/pp.length,'<polygon points="'+pp.map(xy).join(' ')+'" fill="'+fill+'" stroke="'+mix(55)+'" stroke-width=".8"/>']);
+    }
+    function box(x0,x1,y0,y1,z0,z1,accent=false) {
+      const bottom=[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]],top=bottom.map(([x,,z])=>[x,y1,z]);
+      const pigment=p=>accent?'color-mix(in srgb,var(--viz-series-1) '+p+'%,'+bg+')':mix(p);
+      for(let i=0;i<4;i++) {const j=(i+1)%4;polygon([bottom[i],bottom[j],top[j],top[i]],pigment(i%2?27:16));}
+      polygon(top,pigment(8));polygon(bottom,pigment(24));
+    }
+    function rod(a,b,thickness,color) {
+      const p=project(a),q=project(b);
+      faces.push([(p[2]+q[2])/2,'<path d="M'+xy(p)+' L'+xy(q)+'" fill="none" stroke="'+color+'" stroke-width="'+thickness*scale+'" stroke-linecap="round"/>']);
+    }
+    function dot(p,r) {
+      const c=project(p);
+      faces.push([c[2]+1,'<circle cx="'+c[0]+'" cy="'+c[1]+'" r="'+r*scale+'" fill="'+mix(87)+'"/>']);
+    }
+    const seam=51,postX=22,postZ=-17;
+    box(-31,34,0,4,-25,18);
+    box(18,26,4,seam,-21,-13);
+    box(20,24,seam,seam+8,-19,-15,true);
+    box(18,26,seam+lift,seam+15+lift,-21,-13);
+    for(const upper of [false,true]) {
+      const group=[];
+      for(let i=0;i<13;i++) {
+        const t=(i+0.5)*Math.PI/13+(upper?0:Math.PI);
+        const p=[25*Math.cos(t),seam+28*Math.sin(t)+(upper?lift:0),4+6*Math.sin(3*t)];
+        group.push(p);
+        if(i) rod(group[i-1],p,1.8,mix(65));
+        dot(p,2.9+0.6*Math.cos(i*3));
+      }
+      const anchor=upper?group[0]:group[12];
+      rod([postX,seam+(upper?lift+9:-6),postZ],anchor,2.5,mix(60));
+    }
+    const labels=[];
+    if(lift>12) {
+      const low=seam+lift,high=low+8;
+      const cavity=[[20,low,-17],[20,high,-17],[24,high,-17],[24,low,-17]].map(project);
+      labels.push('<path d="M'+cavity.map(xy).join(' L')+'" fill="none" stroke="'+fg+'" stroke-width="1.2" stroke-dasharray="3 2"/>');
+    }
+    function label(name,point,dy) {
+      const p=project(point),lx=Math.max(width*.69,width-130),y=p[1]+dy;
+      labels.push('<path d="M'+xy([p[0]+5,p[1]])+' L'+(lx-10)+','+y+'" fill="none" stroke="'+muted+'" stroke-width=".8"/><text x="'+lx+'" y="'+(y+4)+'" fill="'+fg+'">'+name+'</text>');
+    }
+    label('Upper arc',[4,seam+27+lift,6],-3);
+    if(lift>12) label('Socket',[24,seam+lift+5,postZ],0);
+    label(lift>12?'Square peg':'Post joint',[postX,seam+(lift>12?6:0),postZ],lift>12?-5:9);
+    label('Lower arc',[10,seam-26,4],-2);
+    label('One base',[32,3,0],1);
+    scene.innerHTML=faces.sort((a,b)=>a[0]-b[0]).map(f=>f[1]).join('')+labels.join('');
+  }
+  function apply(animate) {
+    cancelAnimationFrame(frame);
+    const start=[lift,angle,pitch],end=[state.assembled?0:27,state.frontal?0:-0.77,state.frontal?0:0.18];
+    const now=performance.now(),duration=animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?420:0;
+    function tick(time) {
+      const t=duration?Math.min(1,(time-now)/duration):1,k=t*t*(3-2*t);
+      [lift,angle,pitch]=end.map((value,i)=>start[i]+(value-start[i])*k);
+      draw();if(t<1) frame=requestAnimationFrame(tick);
+    }
+    join.setAttribute('aria-pressed',String(state.assembled));front.setAttribute('aria-pressed',String(state.frontal));
+    join.textContent=state.assembled?'Separate pieces':'Assemble pieces';
+    front.textContent=state.frontal?'Side view':'Painting view';
+    root.querySelector('[aria-live]').textContent=(state.assembled?'Assembled. ':'Separated. ')+(state.frontal?'Front view.':'Side view.');
+    tick(now);
+  }
+  function restore(saved) {
+    state.assembled=saved?.privateContent?.assembled===true;
+    state.frontal=saved?.privateContent?.frontal===true;
+    apply(false);
+  }
+  for(const [button,key] of [[join,'assembled'],[front,'frontal']]) button.onclick=()=>{
+    state[key]=!state[key];apply(true);
+    window.openai?.setWidgetState?.({privateContent:{...state}})?.catch(()=>{});
+  };
+  window.addEventListener('openai:set_globals',e=>{if('widgetState' in (e.detail?.globals??{})) restore(e.detail.globals.widgetState);});
+  new ResizeObserver(draw).observe(root);
+  restore(window.openai?.widgetState);
+})();
+</script>

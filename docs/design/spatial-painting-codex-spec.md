@@ -2,8 +2,9 @@
 
 **Master context and implementation specification for VS Code / Codex**  
 Project owner: Noah Cha, Brown Computer Science + Visual Art; RISD CTC 2156  
-Context date: November 30, 2026  
-Status: the first browser build includes the graph, editing and history, two live views, JSON files, local recovery and a basic material-coverage preview. The editable printer profile can be completed at the lab. Fabrication export, physical calibration and the performance gates below remain upcoming. [Run the app](../../README.md)
+Context date: December 2, 2026
+
+Status: The browser editor supports coverage-aware overpainting, four instanced solid shapes, a finite MK3S-family reference bed and frontal alignment. A four-shape reference STL has been sliced. General sculpture export, supports, modular joints and physical calibration remain fabrication milestones. [Run the app](../../README.md)
 
 ## 0. Read this first
 
@@ -31,7 +32,7 @@ The sculpture is a reconstruction of the act of painting, not of the subject bei
 
 - Photoshop-like 2D painting interaction, responsive enough to paint naturally; no need to understand 3D modeling while painting.
 - Grayscale only: black through white. A grayscale picker/ramp, not a full RGB wheel, is appropriate.
-- Default brush behaves like spray paint: deposits dots, repeated application increases local density.
+- Spray deposits new particles at the selected flow. An overlapping deposit takes the front position and pushes earlier particles back. Option-drag (Alt-drag) edits existing particles in place.
 - Every dot corresponds to a spatial node. Selected value controls distance along the original camera axis.
 - Display the locked painting canvas and live orbitable spatial view together on desktop. A toggle reveals a third working view for print coverage and constraints, with the artwork occupying most of the screen.
 - Edges connecting nodes should have an artistic purpose (intermediate values and transitions) and a physical purpose (connecting printable geometry).
@@ -46,27 +47,27 @@ Non-goals for MVP: full Photoshop parity, RGB, AI reconstruction, volumetric scu
 
 Use a fixed orthographic authoring camera. Define document coordinates x right, y up, d increasing away from that camera. In Three.js one convenient mapping is world position `(x,y,-d)` with the authoring camera on positive Z looking toward negative Z. Do not confuse graph depth d with world Z, GPU depth-buffer values, distance to orbit camera, or printer Z. Keep the convention centralized in conversion functions.
 
-For selected value v in [0,1], black=0, white=1:
+For a mark deposited into empty space or replaced in place, with value v between zero (black) and one (white), spread s as a fraction of the full span, and independent uniform samples u and w fixed by node identity:
 
 ```text
-d = dMin + v * (dMax - dMin)
-v = clamp((d - dMin) / (dMax - dMin), 0, 1)
+d = dMin + reflectIntoUnitInterval(v + s * (u - w)) * (dMax - dMin)
+displayedInk = v
 ```
 
-Require a finite, positive depth span. The document stores depth and uses a linear mapping to the display-encoded sRGB picker value. A 50% stroke lands halfway through the authored depth interval and its unobscured center displays approximately `#808080`. Decode the derived picker value to linear light when entering a linear rendering pipeline and encode it once at output. The authored shader is unlit. Lighting belongs to the solid inspection view.
+Store the chosen sRGB gray independently of the physical depth. With a 6% spread a 50% stroke occupies approximately 44–56% of the depth span and displays #808080. The difference of two uniforms gives a triangular density peaked at the selected tone. Reflecting the tails at either depth boundary preserves variation in black and white. A zero spread places a mark at its nominal depth on empty paper. Overpainting can push older marks beyond the nominal span. Frontal ink is unlit. Solid inspection adds lighting.
 
 Front view must be orthographic so changing depth does not change projected XY position or point size. Map pointer client coordinates through the actual canvas bounding rectangle, viewport, zoom and pan into document XY (flip screen Y). Device pixel ratio changes render resolution, not brush coordinates. Use camera matrices/ray-plane intersections if useful; do not raycast against existing point geometry to determine ordinary paint location. Orbit mode uses a separate camera; resetting it restores the exact original view.
 
 Three display modes:
-1. Authored value: grayscale derived from original depth, stable when orbiting.
-2. Raw geometry: neutral dots/tubes or lit solid mesh; reveals construction.
-3. Optional camera-relative depth: grayscale changes with the observer, an artistic experiment. Use fixed documented near/far normalization; don't make this the default because the original painting would change during orbit.
+1. Authored value: round paint footprints display their stored grayscale. The nearest particle center or interpolated link depth determines the ink at an overlap. For equal depths, particles cover links, and the later paint order wins between particles. A higher particle ID breaks a tie within a stroke.
+2. Spatial view: lit closed sphere, cube, triangular prism and five-point star meshes, joined where authored by finite cylinders. The Front action matches the current canvas camera orientation, center and screen scale. Geometric silhouettes and physical occlusion can differ from the painted disk footprints.
+3. Print preview: black-on-white coverage of the actual primitive silhouettes, excluding the virtual bed. The reference sheet is fixed at 250 × 210 mm, with one display millimeter per four document units. Physical edition scale and support design are separate choices.
 
-A straight edge follows `P(t)=(1−t)A+tB`. Evaluate its centerline depth at the fragment and derive `v(t)=(1−t)vA+t·vB`. A front-facing gradient needs projected length. An end-on edge projects to a dot, and an XY crossing creates a junction only when the artist creates a shared node. Use opaque depth testing for authored marks.
+A straight edge follows `P(t)=(1−t)A+tB`. Interpolate the stored endpoint values along its projected path and the physical depths along its centerline. An end-on edge projects to a small patch. Crossing paths create a junction only when the artist creates a shared node.
 
 ## 4. Core graph model and brush semantics
 
-The authored graph preserves continuous document XY, depth, radius, and stable identity for each mark, including several marks on a single viewing ray. Artist-drawn edges connect stable endpoint IDs. A rake strand remains an authored edge even if it carries load in the sculpture.
+The authored graph stores continuous XY, physical depth, radius, grayscale, primitive kind, paint order and stable identity. Multiple marks can share a viewing ray. Disk hit testing uses the same authoring footprint even when the physical mark is a prism or a star. Links retain their endpoint IDs through repainting.
 
 | Record | Persistent contents |
 |---|---|
@@ -79,25 +80,39 @@ Use dense typed arrays for hot attributes, ID-to-slot maps, incident-edge adjace
 
 Commit one gesture as one undo transaction. Record actual inserted/deleted members and the first and last edited depth or position per affected ID. Undo restores edges atomically with their nodes. Keep exact session undo and versioned saves for recovery after reopening. Save and export committed snapshots independently of GPU uploads.
 
+Download a compact `.chacad` file and accept earlier JSON paintings through the same Open command. The CHACAD01 container holds a UTF-8 JSON header with document, brush and camera settings, followed by little-endian records of 32 bytes per particle and 20 bytes per link. Preserve integer IDs, stored particle precision and full-precision link radii. Rebuild the spatial indexes and GPU buffers from those records. Apply lossless gzip to downloads when available. Store the packed snapshot as a Blob in IndexedDB and continue to read earlier object snapshots. Check the 256 MiB byte budget before writing and during decompression, validate references and lengths, and build a candidate graph in batches before replacing the open painting.
+
+A painting may include one PNG or JPEG reference image. Fit it to the paper with its aspect ratio intact, center it at the chosen document position, and composite its alpha and adjustable opacity over blueprint blue before drawing ink. Allow dragging the photo in document coordinates and scaling from a corner with the opposite corner fixed. The reference shares the painting camera and stays outside the graph, spatial view and fabrication pipeline. Documents with a reference use CHACAD02, which adds the placement and image byte count to the header and appends the original encoded image bytes after the links.
+
 ### 4.1 Option A — primary approach
 
 Each brush receives begin, sample, finish, and cancel events. A normalized sample supplies document XY, elapsed time, path distance, velocity, last valid direction, and pressure when available. Each gesture owns its settings, seeded random stream, transient state, and graph transaction. A canceled stroke rolls back. Store the generated records for exact redo. Spray creates nodes, connect adds relationships, smooth changes depth, and erase removes members.
 
 #### Spray brush
 
-The spray controls are value (0–100%), brush radius, deposition rate, particle radius, falloff and optional depth jitter. Start with constant particle size, zero jitter and pressure-independent flow. Use a seeded generator for repeatable tests and persist the actual generated nodes.
+Spray controls include value, brush radius, flow, particle radius and depth spread. New marks choose uniformly among four shapes. Each mark retains its shape, in-plane rotation and depth variation through repaint, undo and reopen. Version 1 files import as spheres with their original depths and grayscale. Version 2 stores shade and depth separately. Version 3 also supports stacks extending beyond the nominal shade interval.
 
 Sample a uniform disk with `theta=2πu₁` and `r=R√u₂`. A hardness setting changes the radial distribution at a stated flow. Discard out-of-bounds centers. Keep one emission clock in particles per second, carry fractional emissions forward and locate each emission along the timestamped pointer path. Dwell continues on the same clock. Consume coalesced samples when available, bound work per frame, flush through pointer-up, and stop on capture loss, blur or suspension. Test equal emitted records for equal paths under different frame schedules.
 
 Density and value are independent in the original artistic concept: adding more dots at fixed value increases coverage, not necessarily each dot's value. A physical print calibration mode can intentionally couple coverage to value, but must not silently change normal painting behavior. Repeated identical dots do not increase visible coverage once occluded; consider minimum spacing or configurable stacking. Never create unlimited duplicates at the same coordinate. The blueprint-blue authoring views reveal white and black marks. The black-material estimate uses a white backdrop. White is not equivalent to erasure.
 
-Default to opaque additive spray. From the front the nearer mark wins at each covered sample. Both marks are available when orbiting, including white strokes behind black ones. Evaluate an explicit replace brush and optional depth filter during artist testing.
+Plain spray samples new centers even on repeated passes. For each incoming disk, query overlapping projected particle footprints. Sample its center and eight points on each of two rings at 50% and 95% of the radius. Skip the deposit when every in-bounds probe sees the selected tone. This estimates visible coverage and can miss gaps smaller than the probe spacing. The same sampler fills bare paper and covers another tone. It can paint across links.
+
+On contact, the new center takes the nearest overlapping center depth as it stood at the beginning of the gesture. For each overlapping original, require a minimum depth separation of `max(newRadius + oldRadius, abs(newTone − oldTone) × depthSpan)` between centers. Translate the overlapping original stack backward by the smallest common shift satisfying those clearances. Apply the largest required displacement to each original across the stroke. This preserves its XY, shade, shape and connections and prevents a large particle from retreating on every emission. Incident links follow their endpoints. A spray gesture creates zero links.
+
+Hold Option or Alt when starting a spray stroke to replace existing marks. Sweep the entire brush disk between input events. Resolve the front particle against its original footprint and depth at the start of the stroke, using paint order to break depth ties. Retone the visible mark and any intersected marks that would intervene when it moves back. Preserve the original IDs and radii, move the centers to their new shade band, and update incident links. An empty sweep leaves the graph intact.
+
+#### Spatial depth brush
+
+The right-hand spatial tool rail provides orbit, hand pan and a depth brush. Select particles from the current orthographic orbit view. Push along the original painting depth axis, or hold Option / Alt to pull. Radius is measured in screen pixels. Each dab applies a continuous radial falloff, attenuation with camera distance behind the nearest particle surface, and a smooth affinity to that surface particle’s shade. A local three-dimensional tent filter estimates neighboring particle density within the brush. Dense clusters move farther than isolated marks. Interpolate dabs along the pointer path and update the projected particle index between dabs.
+
+Store a signed sculpt offset per particle. The spatial solids, incident links and material preview use the sum of authored depth and offset. The painting camera composites using authored depth so crossing layers during sculpting preserves the drawing. Spatial occlusion can change when solids pass one another. Clamp motion at the reference bed depth limits and allow existing overhangs to move toward the bed. Capture the stroke as one graph history entry. Sculpted files use CHACAD03 with a float32 offset after each 32-byte node record, followed by links and any reference image. The two editor background colors are saved with the camera settings. Both default to blueprint blue when opening an earlier painting.
 
 #### Connect brush
 
 Identify nearby nodes in projected XY under the brush, then find a bounded set of candidate neighbors for each. Prefer short 3D links, similar tones, and sufficient spatial diversity. Use a maximum 3D length, maximum per-node degree, configurable density/edge radius, and deduplication. Allow intentionally crossing larger depth differences to create gradients. Avoid connecting all pairs; graph should remain sparse. Process selected nodes once per gesture or use an incremental budget; repeated hovering should not generate duplicate edges.
 
-The current brush searches within 18 document units in XY, filters by the selected maximum depth difference, and ranks eligible pairs by 3D distance. Both endpoints must be local and below the four-link degree cap. Depth reach ranges from equal-depth pairs at 0% to the full document depth at 100%. Increasing it admits distant depths while nearer candidates keep priority. Edge width is the full diameter in document units. Resize links updates existing members intersected by the footprint, including an edge whose endpoints lie outside it.
+The current brush picks particles whose disks touch the cursor. Two particles touched during the same gesture can connect across a projected rim-to-rim gap of up to 18 document units. Filter by the selected center-depth difference and the four-link degree cap. Rank eligible unlinked neighbors by estimated 3D surface gap, then center distance. Depth reach ranges from equal-depth pairs at 0% to the full document depth at 100%. Increasing it admits distant depths while nearer candidates keep priority. Edge width is the full diameter in document units. Resize links updates existing members intersected by the footprint, including an edge whose endpoints lie outside it.
 
 Connecting creates intermediate values along projected paths, not a general smooth field. An edge directly behind another point may project to a dot; a long edge can introduce an unwanted stripe. Respect silhouette, local direction, and sharp boundaries where possible. Keep an artistic edge type separate from print reinforcements.
 
@@ -118,6 +133,12 @@ The implemented strength slider spans 0–100% of the local depth difference per
 #### Depth lasso
 
 The depth lasso is a separate area edit. Freehand and polygon outlines use the same even–odd fill. For each enclosed node center, set depth to the picker value while retaining XY and topology. A crossing edge follows any selected endpoint. An edge passing through the selection with both endpoints outside retains its shape. Commit the whole edit as one undo step.
+
+#### Shade lasso
+
+Close a freehand or polygon selection to open a palette beside the cursor. Include every enclosed particle center across depth layers. Partition the stored grayscale values into five 20% bands. Each band includes its lower boundary, and the lightest band also includes 100%. Show one textless square swatch per occupied band, ordered from dark to light, with a screen-reader label for the range and count. Drag up to move the band forward or down to move it back. Apply a common offset to the original depths. Preserve each particle’s gray value, XY coordinates, radius, shape, paint order and connections. The canvas updates during the drag wherever depth crossings reveal or cover ink. An isolated mark retains its frontal appearance. Incident links change their depth interpolation with their endpoints and retain their endpoint tones.
+
+Use the sheet’s front and back grid edges as stops, allowing for particle radius. The 210 mm axis spans 840 document units centered at half the document’s nominal depth span. A preexisting overhang may move inward without snapping. A drag is one undo transaction and Escape rolls it back. Documents that cross forward of depth zero use schema version 4 to preserve signed depths.
 
 #### Eraser
 
@@ -192,7 +213,7 @@ Use a batched disc renderer with document-space radii. Instanced quads are the i
 
 Use `LineSegments` for a first raw graph view; native WebGL line widths are commonly limited to 1 pixel, so use instanced cylinders, ribbons, or appropriate wide-line geometry for faithful variable-thickness rendering. For physical previews use shared sphere and cylinder meshes plus InstancedMesh. To position a cylinder between A and B, use midpoint, normalized direction, quaternion from its local axis, scale length to `|B-A|` and radius appropriately. Skip zero-length edges. Use shared geometry/material; never create one Mesh, material, or React component per dot/edge. Avoid rebuilding meshes when only one endpoint moves. If per-instance matrices are costly, use custom attributes and compute transforms in shader. Use lower tessellation for interactive previews; higher only where needed for export. GPU vertex shader should handle coordinate transforms and interpolation; CPU should handle brush logic and graph topology.
 
-Compute authored value from the original centerline or node depth before any orbit transform or preview exaggeration. In a linear-sRGB pipeline, interpolate authored depth, derive the display value, decode it in the fragment, then apply the output conversion once. Validate black, midgray and white. Use a lit material for physical inspection. [Three.js color management](https://threejs.org/manual/pages/color-management.html)
+Read the packed authored tone for marks and both endpoint tones for edges. Keep the ink shader independent of lighting, orbit and depth spread. Validate black, midgray and white after crossing or repainting. [Three.js color management](https://threejs.org/manual/pages/color-management.html)
 
 ### 6.2 Rendering scheduling
 
@@ -231,6 +252,8 @@ A prior CS300 caching worksheet described an 8-byte single-window cache, lazy pr
 - **Persistence**: debounce autosave, write versioned snapshots, store in IndexedDB if practical; localStorage is synchronous and unsuitable for giant graphs. Explicit save serializes a consistent revision. Browser downloads/filesystem semantics differ from POSIX; avoid implying autosave is a guaranteed durable disk flush. Use recoverable previous snapshot and clear errors. Do not autosave every mouse event.
 - **Instrumentation**: profile before optimizing, distinguish CPU graph query time from GPU render time, buffer upload cost and GC. Use performance.now() timers, Performance panel, renderer.info, and optionally GPU timer query extension if supported. Do not read GPU timing synchronously. Consider time budget per frame as a scheduling/resource problem.
 
+Connect and Smooth yield during dense queries and share a 5 ms work budget per animation frame. Pointer-up commits after the last dab. Later strokes, save and undo run in input order. Escape can roll back unfinished edits. The spatial view uses fewer sphere and cylinder faces during painting and orbiting once the graph reaches 10,000 nodes plus edges. Each draft draw uses the same instance buffer as its full-detail counterpart. Full detail returns after 150 ms of inactivity. Conservative bounds let each camera skip offscreen primitive batches. Print preview always uses full-detail solids.
+
 ### 7.3 Complexity and scaling targets
 
 Use the painting Mac with a 60 Hz display, a 1440 × 900 CSS-pixel workspace at DPR 1.5, seeded paths, 10 seconds of warm-up and three 30-second runs. Record device, browser, node and edge counts, particle size, brush settings, preview resolution and draw calls across all visible editors. Repeat with the preview off and on, using uniform, clustered and heavily overlapping marks. These figures are proposed gates.
@@ -245,10 +268,10 @@ Use the painting Mac with a 60 Hz display, a 1440 × 900 CSS-pixel workspace at 
 
 | Operation | Naive cost | Proposed approach |
 |---|---|---|
-| Deposit M nodes | O(M) + reallocations | amortized O(M) with capacity growth |
+| Spray M candidates | Scan every node per emission | Per candidate, visit local grid cells, test 17 probes against overlapping particles and refresh links incident to displaced nodes. Sparse neighborhoods have near-constant cost. Dense stacks scale with local overlap. |
 | Local brush query | O(N) per event | O(cells + candidates), exact filtering |
-| Connect graph | O(N²) all-pairs | For a fixed small neighbor cap, O(C + P log P) for C examined candidates and P retained proposals with deterministic sorting. Exact search in a hotspot can still approach quadratic work. |
-| Smooth | O(N²) full averaging | O(affected nodes × local candidates) |
+| Connect graph | O(N²) all-pairs | Index touched particles with free link slots by XY cell and depth band. Keep the best four eligible matches during each scan in O(k) for k examined neighbors. Remove full nodes from the gesture index. Dense stacks can still require quadratic total work. |
+| Smooth | O(N²) full averaging | Read the brush and its halo once per dab into packed cells. Compute exact weighted means in the original accumulation order. Work scales with the halo and the sum of local candidates examined. |
 | Render nodes | O(N) draw calls | one/few batches; still O(N) GPU vertices |
 | Render edges | O(E) draw calls | batch or instanced cylinders |
 | Remove node edges | scan O(E) | adjacency map, proportional to incident degree |
@@ -274,7 +297,7 @@ The available printer is an **Original Prusa i3 MK3S**. It uses fused filament f
 | Prepare the print | **PrusaSlicer on the computer** imports the STL. Select the preset for the installed printer and nozzle, choose the filament and print settings, then orient, support and slice the part. Inspect the layer toolpaths for missing struts and the first appearance of unsupported nodes. Export the resulting `.gcode` file to an SD card. [PrusaSlicer first-print guide](https://help.prusa3d.com/article/first-print-with-prusaslicer-2-9_1753?product=mk3s) |
 | Run the print | On a stock MK3S, insert the SD card and select **Print from SD** on the LCD. The printer’s onboard firmware executes the G-code, controlling motion, extrusion and temperatures. [MK3S LCD menu](https://help.prusa3d.com/article/lcd-menu-original-prusa-i3_142322?product=mk3s) |
 
-Use this stock workflow as the baseline. Record the lab’s installed nozzle, filament, slicer preset and job-transfer method at the first coupon session. Compare the app’s frontal estimate, PrusaSlicer’s layer preview and the printed coupon as three distinct observations.
+The training screenshots show the MK3S & MK3S+ preset, Generic PLA, 0.15mm QUALITY, 15% infill, supports off and brim off. The editable profile records those starting settings. Confirm the physical nozzle and job transfer at the lab. Compare the app’s frontal estimate, the slicer’s toolpaths and the printed coupon.
 
 **Critical physical limitation:** real-world distance does not automatically change pigment from black to white. An opaque single-filament print of the depth-encoded graph will not faithfully show digital depth-shader grayscale just because it is viewed from the front. Perspective can change apparent size and lighting can change shading, but neither guarantees the intended grayscale. A physical equivalent of the digital shader is needed. Solve this early before committing to complex brush features.
 
@@ -290,7 +313,7 @@ D. **Material coloration**: paint the sculpture according to original depth or p
 
 ### 8.2 Projected coverage and the live print preview
 
-The core toggle shows the projected union of candidate material at the selected physical scale. Under orthographic projection a sphere is a disc, and a constant-radius capsule is a round-ended segment, including a disc when viewed end-on. Draw all members, including white-valued nodes, variant braces and permanent mounts, using the physical material. Keep overlaps opaque. Evaluate diameter and other calibrated local thresholds from geometry in millimeters, including features below one preview pixel.
+The live toggle projects the solid meshes in black on white, including white-valued marks. The finite printer sheet stays out of this pass. Physical coverage depends on shape orientation and actual gaps. A later fabrication variant must also project every accepted brace, mount and connector and evaluate minimum features in millimeters.
 
 Compare the composed, occluded painting and the material projection over the same white backdrop, filtered in linear light over the same viewing footprint. Ideal normalized linear brightness is `L ≈ 1 − coverage`. For a uniform Poisson field of equal discs, `C ≈ 1 − exp(−λπr²)` away from borders. A uniform display gray of 0.5 is approximately 0.214 linear light, or 79% ideal black coverage. Use measured black material and white references for calibration. Report error inside the painted subject separately from the empty background.
 
@@ -319,7 +342,7 @@ Authoring graph (nodes/edges, document units)
   -> evaluate front-view reconstruction and structural integrity
 ```
 
-Start with an external Blender Python job. Convert the fabrication graph to millimeters, form overlapping closed spheres and capsules or swept tubes, and use voxel remeshing to fuse them. Blender’s voxel-remesh path converts a tessellated mesh to an OpenVDB level set and extracts a surface. Record Blender version, primitive tessellation, voxel spacing and export scale. A joined collection of overlapping shells still needs fusion. Verify the STL in the slicer against a known-size reference. [Blender voxel remesher](https://github.com/blender/blender/blob/main/source/blender/blenkernel/intern/mesh_remesh_voxel.cc)
+For the full fabrication job, convert the accepted graph to millimeters, reuse the mark geometries and cylindrical links, and union their volumes with the agreed permanent supports. Boolean union suits small pieces such as the reference coupon. Test voxel remeshing on larger studies, comparing thin tips and negative gaps at two resolutions. Record the Blender version, tessellation, physical scale and union settings with each edition. [Blender voxel remesher](https://github.com/blender/blender/blob/main/source/blender/blenkernel/intern/mesh_remesh_voxel.cc)
 
 A dense 100 × 100 × 40 mm field at 0.25 mm spacing has 25.6 million cells, about 102 MB for one float field. Halving spacing multiplies dense cell count by eight. Sparse level sets exploit empty space, but dense lattice bands can still consume substantial memory. Measure peak memory, export time and triangle count at two voxel spacings. Test watertight manifold surfaces, orientation, self-intersections, degenerates, intended components, neck thickness and open gaps. Inspect slicer toolpaths, first-layer anchoring, trapped support and build orientation. Consider direct implicit primitives in OpenVDB if tessellating and remeshing becomes a measured limitation.
 
@@ -352,6 +375,18 @@ Compare three impressions of the same small printed coupon. Look for recognizabl
 
 Two tools worth prototyping alongside that workflow are a depth ramp, drawn between two chosen values across a selection, and a relative depth offset, which translates a selection while preserving its internal relief up to the document bounds. For the freestanding graph, a stitch gesture could join two specifically picked depth layers with an explicit pair of anchors. These are candidates for artist testing.
 
+### 8.7 A modular freestanding edition
+
+Set finished width, height, depth and viewing direction in assembly coordinates before dividing the model. With the painting upright, document X is printer X, authored depth runs toward printer Y, and painting Y is printer Z. A per-part rotation for printing changes that mapping locally. Retain an assembly transform for each part.
+
+Give the assembled sculpture one permanent foundation. For a bird, let the tail and body share an offset rear spine, with short branches reaching the marks. Place that spine behind dense silhouettes where possible. A permanent brace carries the mark after assembly. PrusaSlicer can add temporary supports for a particular print orientation. The virtual build sheet belongs to the printer and stays out of the sculpture.
+
+Split through substantial members of the frame. An upper module can lie on a rear face or a cut face during printing, then rotate upright and seat onto the lower module. Put an asymmetric pair of locating sockets or a keyed tongue at the seam to control rotation. For side-by-side modules, register both to a common back rail. A large footprint can use a base made of interlocking tiles. A removable pin, glue or a fastener can retain the joint depending on the intended assembly. Leave tool access and space to insert the part. Verify stability and joint fit on a coupon with the lab material. PrusaSlicer can make planar cuts with plug, dowel and snap connectors. [PrusaSlicer Cut tool](https://help.prusa3d.com/article/cut-tool_1779?product=mk3)
+
+The planned exporter should identify disconnected components and thin features, preview added framing from the painting camera, and check each oriented module against the available build volume with room for brim and supports. Export each fused module as a millimeter-scale STL with an assembly map. A 3MF project can additionally preserve units, placement and multiple parts. Review every first island, crossing strut and connector at layer level in the lab slicer.
+
+The [four-mark reference STL](../../examples/four-marks.stl) is a single-piece 52 × 16 × 11 mm sample of the four shapes fused to one foot in Blender. PrusaSlicer 2.9.7 reported one manifold part and generated 73 layers. For a separate two-piece experiment, start with one drawing of a dotted ring. Split the ring into two arcs. Give the lower arc a base and a post ending in a square peg. Give the upper arc a matching socket that seats on the post. Connect each arc to its own length of post behind the dots. From the front, check that the arcs line up into one ring and the center stays open; a visible shelf or a sideways step would change the painting. From the side, inspect the branches holding the arcs, then check how securely the joint seats. This assembly is a proposed design.
+
 ## 9. Build order and milestones
 
 Milestone 1 defines the fixture used by both the painting and physical tracks. Start the small coupon experiments alongside the painting work as soon as coordinates and units are agreed.
@@ -375,7 +410,7 @@ Include deterministic unit tests for mapping, graph algorithms and state, visual
 | Depth mapping | Black, middle gray and white appear within one 8-bit code value at unobscured centers. Reject zero or reversed span. Check world sign. |
 | Projection | same XY at different d has same authoring screen position; pan/zoom/DPR/resizing; orbit reset exact |
 | Spray | seeded repeatability; uniform disk distribution (radial CDF); edge clipping; dwell; fast motion; cancel; density increase; jitter bounds |
-| Overlap | dark over light and vice versa; white vs eraser; additive vs replace if supported; depth-selective erase |
+| Overlap | White over black and the reverse; mixed footprints straddling empty space; hidden centers in front of and behind the target; attached links; undo and v1 migration. |
 | Graph | no duplicate/self edges; degree and length caps; ID stability; missing endpoint rejection; remove incident edges |
 | Interpolation | two-node midpoint gives v=.5 for 0/1 endpoints; equal-depth edges; off-segment cursor; endpoint/curve test if Option B |
 | Smooth | constant neighborhood unchanged; extreme values converge; clamp; isolated nodes unchanged; snapshot order independence; incident edges update |
@@ -394,10 +429,10 @@ Benchmark methodology: record browser/OS/device/GPU, DPR, viewport size, scene c
 
 - Physical tone encoding is unresolved until test prints. Density is recommended, not an established solution; print fidelity competes with graph fidelity. Do not promise every grayscale artwork becomes a recognizable object automatically.
 - Is the core painting aesthetic stippled, smoothly shaded via dense points, or deliberately graph-like? Start with visible stipples and adjustable point size. Edges can create stripes rather than smooth painterly blends.
-- Artist testing should determine whether opaque additive spray needs an explicit replace tool and whether the eraser needs a depth filter. Start with additive spray, depth-only smoothing, and erase across depths.
+- Test overpainting in dense passages against uncrowded ones. Compare the old and new layers in orbit. Check that smaller particles cover only their painted footprints, that earlier objects retain their shade, and that repeated passes fill remaining holes.
 - The original idea allows independent density and tone; physical adaptation may couple them. Keep the distinction explicit.
 - Use a fixed authored depth range, preview-only exaggeration, and explicit physical scale. Test the useful display distance and depth span with the actual sculpture.
-- Exact final dimensions, nozzle, filament, orientation, print support availability, and print deadline are unknown. Verify on site.
+- Final dimensions, installed nozzle, loaded spool, chosen build orientation and support accessibility still need confirmation. Record actual print results with the edition.
 - Exact library versions and repo setup unknown; do not invent working APIs. Inspect package.json and lockfile. Choose dependency versions and document installation commands only after checking actual environment.
 - 3D print may require a separate base/frame or a manually curated graph. The printer cannot print freely floating dots. Support complexity increases rapidly with density.
 - Choose a final tolerance for physical tonal error after measuring coupon repeatability and reviewing an oblique photograph with the artist.

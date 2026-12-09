@@ -1,7 +1,10 @@
 {
-  "printer": "Original Prusa i3 MK3S",
+  "printer": "Original Prusa i3 MK3S & MK3S+",
   "nozzleDiameterMm": null,
-  "filament": null,
-  "slicerPreset": null,
+  "filament": "Generic PLA",
+  "slicerPreset": "0.15mm QUALITY",
+  "supports": "None",
+  "infill": "15%",
+  "brim": "Off",
   "jobTransfer": null
 }

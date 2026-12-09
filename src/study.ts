@@ -1,9 +1,9 @@
-import { Graph } from './graph.ts';
+import { Graph, shapes } from './graph.ts';
 import { randomStream } from './brush.ts';
 
 // A drawn trefoil. Longitudinal lines and stipple share the same depth-to-tone contract.
 export function knotStudy() {
-  const g=new Graph(), rng=randomStream(2156);
+  const g=new Graph(), rng=randomStream(2156), solidRng=randomStream(53);
   g.name='Knot study';
   const tau=2*Math.PI;
   function sample(t:number,s:number) {
@@ -21,7 +21,7 @@ export function knotStudy() {
   }
   for(let i=0;i<17500;i++) {
     const p=sample(rng(),rng()*2-1);
-    g.add(p.x,p.y,p.d,0.55+rng()*1.35);
+    g.add(p.x,p.y,p.d,0.55+rng()*1.35,shapes[Math.floor(solidRng()*shapes.length)]);
   }
   for(let line=0;line<24;line++) {
     let first=0,prev=0;

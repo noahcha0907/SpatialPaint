@@ -42,6 +42,23 @@ test('Connect depth reach admits cross-depth proposals and width is a diameter',
   assert.equal(g.snapshot().edges[0].r,3);
 });
 
+test('Connect brushes the rims of large particles and joins marks touched in successive dabs',()=>{
+  const g=new Graph(),a=g.add(60,100,0,16),b=g.add(106,100,0,16);
+  const untouched=g.add(106,145,0,16),tooFar=g.add(165,100,0,16);
+  const brush={...defaultBrush,tool:'connect',radius:3};
+  const stroke=new Stroke(g,brush,{x:62,y:116,time:0},11);
+  stroke.move({x:165,y:116,time:70});g.finish();
+  assert.ok(g.hasLink(a,b));assert.equal(g.degree(untouched),0);assert.equal(g.degree(tooFar),0);
+  assert.equal(g.links.size,1);
+  g.undo();assert.equal(g.links.size,0);g.redo();assert.ok(g.hasLink(a,b));
+});
+
+test('full depth reach can join stacked layers beyond the nominal span',()=>{
+  const g=new Graph();g.add(100,100,0,16,'sphere',1);g.add(120,100,440,16,'cube',0);
+  assert.equal(dab(g,'connect',{depthReach:99}),false);
+  assert.ok(dab(g,'connect',{depthReach:100}));
+});
+
 test('resizing a crossing edge refreshes rendering, picking, undo and redo',()=>{
   const g=new Graph(),a=g.add(60,100,0,1),b=g.add(140,100,220,1);
   g.connect(a,b,1);

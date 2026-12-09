@@ -1,8 +1,4 @@
-import type { Painting } from './graph.ts';
-import type { Brush } from './brush.ts';
-import type { ViewState } from './renderer.ts';
-
-export type StudyFile = Painting & { brush?: Brush; view?: ViewState };
+import type { StudyFile } from './painting-file.ts';
 let dbPromise:Promise<IDBDatabase> | undefined;
 function database() {
   if(!dbPromise) dbPromise=new Promise((resolve,reject)=>{
@@ -13,24 +9,37 @@ function database() {
   });
   return dbPromise;
 }
-export async function recover():Promise<StudyFile|undefined> {
+export async function recover():Promise<Blob|StudyFile|undefined> {
   const db=await database();
   return new Promise((resolve,reject)=>{
     const req=db.transaction('documents').objectStore('documents').get('current');
-    req.onsuccess=()=>resolve(req.result); req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const value=req.result;
+      resolve(value instanceof ArrayBuffer ? new Blob([value],{type:'application/octet-stream'}) : value);
+    };
+    req.onerror=()=>reject(req.error);
   });
 }
-export async function remember(file:StudyFile) {
-  const db=await database();
-  return new Promise<void>((resolve,reject)=>{
-    const tx=db.transaction('documents','readwrite');
-    tx.objectStore('documents').put(file,'current');
-    tx.oncomplete=()=>resolve(); tx.onerror=()=>reject(tx.error); tx.onabort=()=>reject(tx.error);
+let pendingSave:Promise<void>=Promise.resolve();
+export function remember(file:Blob) {
+  // Flatten before IndexedDB serialization. WebKit can store the entire
+  // backing painting when a composite Blob contains a reference-image slice.
+  const save=pendingSave.then(async()=>{
+    const bytes=await file.arrayBuffer();
+    if(bytes.byteLength!==file.size) throw Error('Incomplete local painting snapshot.');
+    const db=await database();
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction('documents','readwrite');
+      tx.objectStore('documents').put(bytes,'current');
+      tx.oncomplete=()=>resolve(); tx.onerror=()=>reject(tx.error); tx.onabort=()=>reject(tx.error);
+    });
   });
+  pendingSave=save.catch(()=>{});
+  return save;
 }
-export function download(file:StudyFile) {
-  const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
+export function download(file:Blob,name:string) {
+  const url=URL.createObjectURL(file);
   const a=document.createElement('a');
-  a.href=url; a.download=(file.name.trim() || 'Untitled')+'.chacad.json'; a.click();
+  a.href=url; a.download=(name.trim() || 'Untitled')+'.chacad'; a.click();
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 }

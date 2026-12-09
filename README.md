@@ -6,20 +6,35 @@ A browser-based grayscale painting instrument for the CTC 2156 project. Spray de
 
 Use Node 22.16 or newer. From the project folder, run `npm ci` and `npm run dev`, then open the local address printed by Vite. Use a browser with WebGL 2.
 
-Hold **Spray (B)** to deposit dots. Scroll over the painting to zoom, use the hand tool to pan and drag the spatial view to orbit. Both editors use blueprint-blue backgrounds to reveal grayscale marks.
+Drag a slider to move across its range. For a fine adjustment, drag its number up or down, or focus the number or track and press an arrow key for one increment. Click the circled **i** beside a setting for a short description.
 
-- **Connect (C)** adds links between nearby dots. Set Width in the header. Its tool menu offers Depth reach as a percentage of the document depth span. Choose **Resize links** and brush across an existing edge to change its full width in document units.
+Use **Spray (B)** to lay fresh particles over bare paper or earlier paint. Hold or repeat a stroke to fill gaps at the selected flow. White sprayed on black takes the old front depth and pushes the black particles back, with more separation for a larger shade change. Hold **Option** (Windows/Linux **Alt**) before starting a stroke to recolor existing particles and move them to the chosen shade depth. **Depth spread** controls how far one gray scatters along the viewing axis. Scroll to zoom and use the hand tool to pan. Drag the spatial view to orbit, click **Front** to match the painting, or click the cube to see the build plate.
+
+- **Connect (C)** joins nearby dots you brush across, measuring the gap between their rims. Set Width in the header. Depth reach limits the allowed difference in depth. At 100%, it includes every layer in a stack. Choose **Resize links** and brush across an existing edge to change its full width in document units.
 - **Smooth (S)** moves dots toward their neighbors’ mean depth. Strength sets the blend per step and Blend reach sets the neighborhood in document units. Existing edges follow their endpoints.
 - **Depth lasso (L)** assigns the selected picker value to every enclosed node center across all depth layers. Drag and release for Freehand. In Polygon, click vertices, then click the first vertex, double-click the last, or press Enter. Backspace removes the last vertex and Escape cancels. Each completed selection is one undo step.
+- **Shade lasso (V)** opens up to five square swatches, one for each occupied 20% grayscale range. Drag up to bring that group forward or down to push it back. Each particle keeps its painted gray. Where marks overlap, the canvas shows whichever mark is now closer. An isolated dot looks the same from the front as it moves in depth. Connected strokes follow their endpoints. The group keeps its depth spacing and stops at the front or back of the 210 mm build plate. Each drag is one undo step.
 - **Erase (E)** removes dots and their incident links.
 
-**Save** downloads a versioned `.chacad.json` file with the graph, brush and camera settings. **File → Open painting** accepts both new files and older `.spatial.json` paintings. Completed edits autosave in the same browser database used by the previous release. Download a file to move work between browsers or hosting addresses.
+The right edge of the spatial view has **Orbit**, **Hand** and **Depth brush**. Hand pans the view and scrolling zooms. With the depth brush selected, hold **Space** and drag to orbit. Release Space and start your next brush stroke to sculpt again. The **Show build platform** grid button in the spatial header toggles the plate and remembers your choice in this browser. Drag the depth brush over solids to push them away from the original painting viewpoint. Hold **Option / Alt** to pull them forward. The brush favors dense clusters, similar grays and the near surface under its center. Use the settings icon below it for radius and strength. Each stroke is undoable. The painted image keeps its original layering while the sculpture and its connections change depth.
+
+Click the small color swatch in either viewport header to change that background. Pick hue and saturation on the wheel and adjust brightness below it. Both colors are saved with the painting.
+
+Choose **Preview** (▶) in the spatial header to see the painting against its spatial background with the platform hidden. It starts from the front and makes one turn per minute. Drag to rotate, select the hand to pan, or scroll or pinch to zoom. Rotation resumes when you release the gesture. **Exit preview** or **Escape** returns to your editing view.
+
+Open **Gallery** beside **File** and drop in one or more `.chacad` files, or choose **Add paintings**. The rotating paintings fit together on one screen. The **Gallery background** swatch sets one color for the collection and all its individual previews. The browser remembers this choice. Select a painting for its interactive turntable. The arrows move through the collection in import order. **Escape** returns to the collection, then to the editor. The gallery stores local viewing copies in this browser.
+
+Drop a PNG or JPEG onto the painting, or choose **File → Place reference image…**. Drag the photo to move it and drag a corner to resize it proportionally. Click **Done** to paint. To adjust it later, open the image icon in the Painting header and choose **Transform**. The same menu has opacity, size, fit and remove controls. The photo follows canvas pan and zoom, and its placement is saved with the painting. The spatial and print views show only the painted geometry.
+
+**Save** downloads a compact `.chacad` painting with the particles, connections, brush, canvas zoom and pan, and 3D camera. **File → Open painting** also opens existing `.chacad.json` and `.spatial.json` files directly. Saving an old painting creates a compact copy. The file stores the original numeric precision and uses lossless gzip compression when available. The file limit is 256 MiB before compression. Completed edits autosave locally, and earlier browser autosaves still open.
 
 ## Printer profile
 
 Open **Print preview → Printer profile** (the settings icon) to record the lab nozzle, filament, slicer preset and transfer method. These notes are editable and stored in the current browser. The [default profile](src/profile.json) supplies shared starting values at build time. The blueprint sheet and black-on-white material estimate both work with unconfirmed printer settings.
 
-The live estimate projects the current members at their authored radii. Physical scale calibration, minimum-thickness diagnostics, fabrication variants and Blender mesh export are later milestones. PrusaSlicer prepares the accepted solid for the actual MK3S.
+The live estimate projects the silhouettes of the actual solid marks and links in black on white. The spatial reference bed has a 250 × 210 mm printable grid at four document units per millimeter. The training defaults are the MK3S & MK3S+ preset, Generic PLA, 0.15mm QUALITY, 15% infill, supports off and brim off.
+
+Open the [four-mark STL](examples/four-marks.stl) in PrusaSlicer for a physical-scale example of the shapes joined to a single base. It measures 52 × 16 × 11 mm and sliced into 73 layers in PrusaSlicer 2.9.7. Whole-painting solid export, structural checks and modular joints are future milestones. The [fabrication design](docs/design/spatial-painting-codex-spec.md#87-a-modular-freestanding-edition) explains shared bases, seams and temporary supports.
 
 ## GitHub Pages
 

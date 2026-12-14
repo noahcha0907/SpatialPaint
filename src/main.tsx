@@ -318,8 +318,10 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
       <input className="doc-name" aria-label="Painting name" maxLength={100} value={name} onChange={e=>{setName(e.target.value);}}
         onBlur={()=>{const n=name.trim()||'Untitled';setName(n);if(g.name!==n){g.name=n;g.revision=crypto.randomUUID();commit();}}}
         onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur();}}/>
-      <span className="grow"/><Button icon="printer" label="Toggle print preview" text="Print preview" pressed={preview} onClick={togglePrint}/><i className="line"/>
-      <Button icon="save" label="Save painting" text="Save" onClick={save}/>
+      <div className="file-actions">
+        <Button icon="printer" label="Toggle print preview" text="Print preview" pressed={preview} onClick={togglePrint}/><i className="line"/>
+        <Button icon="save" label="Save painting" text="Save" onClick={save}/>
+      </div>
       <input hidden ref={picker} type="file" accept=".chacad,.json,application/json" onChange={e=>{void open(e.target.files?.[0]);e.target.value='';}}/>
       <input hidden ref={photoPicker} aria-label="Reference image file" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={e=>{void placePhoto(e.target.files?.[0]);e.target.value='';}}/>
     </header>
@@ -442,6 +444,6 @@ async function start() {
     }
   }
   catch {initialFile=undefined;message='Could not recover a local study. You can open a saved painting from File.';}
-  createRoot(document.getElementById('root')!).render(<App graph={{current:g??knotStudy()}} photo={{current:reference}} initialFile={initialFile} initialError={message}/>);
+  createRoot(document.getElementById('root')!).render(<App graph={{current:g??new Graph()}} photo={{current:reference}} initialFile={initialFile} initialError={message}/>);
 }
 void start();

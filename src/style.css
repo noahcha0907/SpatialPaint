@@ -7,7 +7,8 @@ button:hover {background:#414549;color:#fff} button:disabled {color:#606467;curs
 button[aria-pressed=true] {background:#3e5974;border-color:#577a9b;color:#edf6ff}
 button:focus-visible,input:focus-visible,[role=separator]:focus-visible,.viewport:focus-visible {outline:2px solid #83b7e9;outline-offset:-2px}
 .studio {height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
-.topbar {position:relative;z-index:5;display:flex;align-items:center;gap:3px;padding:0 9px 0 135px;background:#202225;height:40px;flex:none;border-bottom:1px solid #111315}
+.topbar {position:relative;z-index:5;display:flex;align-items:center;gap:3px;padding:0 3px 0 135px;background:#202225;height:40px;flex:none;border-bottom:1px solid #111315}
+.file-actions {display:flex;align-items:center;align-self:flex-start;gap:inherit;margin:3px 0 0 auto}
 .line {width:1px;height:16px;background:#474a4e;flex:none;display:block;margin:0 4px}
 .grow {flex:1}
 .doc-name {position:absolute;left:50%;transform:translateX(-50%);width:clamp(80px,17vw,220px);min-width:0;text-align:center;border:1px solid transparent;border-radius:3px;background:transparent;color:#c8cbce;height:26px;font-size:12px}
@@ -85,7 +86,7 @@ footer .line{height:11px;margin:0}.status-tool {display:flex;align-items:center;
 .mobile-tabs{display:none}
 @media(max-width:900px){.topbar{padding-left:126px}.editor-bar{gap:1px}}
 @media(max-width:700px){
-  .topbar{height:38px;gap:0;padding:0 5px 0 41px}.topbar button span{display:none}.doc-name{left:55%;width:24vw}.topbar .line{margin:0 2px}
+  .topbar{height:38px;gap:0;padding-left:41px}.topbar button span{display:none}.doc-name{left:55%;width:24vw}.topbar .line{margin:0 2px}
   .mobile-tabs{height:32px;display:flex;gap:2px;padding:2px 5px;background:#25272a}.mobile-tabs button{height:27px;flex:1}
   .workspace{display:block}.workspace>.editor,.secondary,.secondary>.editor,.workspace .divider{display:none}
   .mobile-front>.paint-editor,.mobile-space .space-editor,.mobile-print .print-editor{display:flex;height:100%}
@@ -172,5 +173,4 @@ footer .line{height:11px;margin:0}.status-tool {display:flex;align-items:center;
 @media(max-width:460px){.gallery-back-destination {display:none}}
 @media(max-width:900px) {
   .topbar .doc-name {position:static;transform:none;flex:1;min-width:0}
-  .topbar .grow {flex:0}
 }

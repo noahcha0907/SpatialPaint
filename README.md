@@ -1,6 +1,6 @@
 # ChaCAD
 
-A browser-based grayscale painting instrument for the CTC 2156 project. Spray deposits spatial nodes. An orthographic canvas and an orbitable view draw the same graph. The first launch opens an editable knot study. Choose **File → New painting** for a blank document.
+A browser-based grayscale painting instrument for the CTC 2156 project. Spray deposits spatial nodes. An orthographic canvas and an orbitable view draw the same graph. The first launch opens a blank painting. Later visits restore your locally saved painting when one is available. Choose **File → Open knot study** to explore the example.
 
 ## Run locally
 

@@ -1,9 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { OrthographicCamera, Vector3 } from 'three';
 import { Graph } from '../src/graph.ts';
 import { galleryModel } from '../src/gallery-collection.ts';
+import { galleryExamples } from '../src/gallery-examples.ts';
+import { openPainting } from '../src/painting-file.ts';
 import { TurntableFraming } from '../src/turntable.ts';
+
+test('the default gallery ships both spatial paintings in order without embedded reference photos',async()=>{
+  assert.deepEqual(galleryExamples.map(example=>example.name),['Face 1','Skull 1']);
+  for(const example of galleryExamples) {
+    const file=new Blob([await readFile(new URL(example.url))]);
+    const {graph,settings}=await openPainting(file);
+    assert.equal(graph.name,example.name);
+    assert.ok(graph.dots.count && graph.links.size && graph.sculptedCount);
+    assert.equal(settings.reference,undefined);
+  }
+});
 
 test('a gallery copy retains sculpted solids, link depths and its own immutable buffers',()=>{
   const graph=new Graph();

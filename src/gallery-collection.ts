@@ -4,6 +4,7 @@ import { artworkBounds, type ArtworkBounds } from './turntable.ts';
 export type GalleryBatch={kind:MarkShape|'link';stride:number;data:Float32Array};
 export type GalleryModel={name:string;background:string;bounds:ArtworkBounds;batches:GalleryBatch[]};
 export type GalleryItem=GalleryModel & {id:number};
+export type GalleryEntry=GalleryModel & {id:number|string};
 
 export function galleryModel(graph:Graph,filename:string,background:string):GalleryModel {
   const batches:GalleryBatch[]=[];

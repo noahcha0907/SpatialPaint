@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Color } from 'three';
-import { addGalleryModel, galleryModel, readGallery, removeGalleryModel, type GalleryItem } from './gallery-collection.ts';
+import { addGalleryModel, galleryModel, readGallery, removeGalleryModel, type GalleryEntry, type GalleryItem } from './gallery-collection.ts';
+import { galleryExamples, loadGalleryExample } from './gallery-examples.ts';
 import { GalleryRenderer } from './gallery-renderer.ts';
 import { BackgroundPicker } from './background-picker.tsx';
 import { Icon } from './icons.tsx';
@@ -24,14 +25,17 @@ function captionColor(background:string) {
 export function Gallery({view,background,onBackgroundChange,onExit}:{
   view:StudioRenderer;background:string;onBackgroundChange:(color:string)=>void;onExit:()=>void
 }) {
-  const [items,setItems]=useState<GalleryItem[]>([]),[selected,setSelected]=useState<number|null>(null);
+  const [examples,setExamples]=useState<GalleryEntry[]>([]),[imports,setImports]=useState<GalleryItem[]>([]);
+  const items=useMemo(()=>[...examples,...imports],[examples,imports]);
+  const [selected,setSelected]=useState<GalleryEntry['id']|null>(null);
   const [cols,setCols]=useState(1),[hand,setHand]=useState(false),[loading,setLoading]=useState('Opening gallery…');
+  const [loadingExamples,setLoadingExamples]=useState(true);
   const [error,setError]=useState(''),[sessionOnly,setSessionOnly]=useState(false);
   const [colorOpen,setColorOpen]=useState(false);
   const colorMenu=useRef<HTMLDivElement>(null),colorButton=useRef<HTMLButtonElement>(null);
   const host=useRef<HTMLElement>(null),grid=useRef<HTMLDivElement>(null),picker=useRef<HTMLInputElement>(null);
   const detail=useRef<HTMLDivElement>(null),display=useRef<GalleryRenderer|null>(null);
-  const addButton=useRef<HTMLButtonElement>(null),lastSelected=useRef<number|null>(null);
+  const addButton=useRef<HTMLButtonElement>(null),lastSelected=useRef<GalleryEntry['id']|null>(null);
   const lifetime=useRef<AbortController|null>(null),queue=useRef(Promise.resolve());
   const index=items.findIndex(item=>item.id===selected),current=items[index];
 
@@ -39,8 +43,22 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     const job=new AbortController();lifetime.current=job;
     queue.current=readGallery().then(({items,unavailable})=>{
       if(job.signal.aborted) return;
-      setItems(items);setSessionOnly(unavailable || items.some(item=>item.id<0));setLoading('');
+      setImports(items);setSessionOnly(unavailable || items.some(item=>item.id<0));setLoading('');
     });
+    async function openExamples() {
+      const missing:string[]=[];
+      for(const example of galleryExamples) {
+        try {
+          const entry=await loadGalleryExample(example,job.signal);
+          if(!job.signal.aborted) setExamples(list=>[...list,entry]);
+        }
+        catch {missing.push(example.name);}
+        if(job.signal.aborted) return;
+      }
+      if(missing.length) setError(previous=>[previous,'Could not load '+missing.join(' and ')+'. Reopen the gallery to try again.'].filter(Boolean).join('\n'));
+      setLoadingExamples(false);
+    }
+    void openExamples();
     return ()=>job.abort();
   },[]);
   useLayoutEffect(()=>{
@@ -55,8 +73,8 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     return ()=>document.removeEventListener('pointerdown',outside);
   },[colorOpen]);
   useLayoutEffect(()=>{
-    const surfaces=new Map<number,HTMLElement>();
-    for(const el of host.current!.querySelectorAll<HTMLElement>('[data-painting]')) surfaces.set(Number(el.dataset.painting),el);
+    const surfaces=new Map<string,HTMLElement>();
+    for(const el of host.current!.querySelectorAll<HTMLElement>('[data-painting]')) surfaces.set(el.dataset.painting!,el);
     display.current?.setViews(items,surfaces,selected);
   },[view,items,selected]);
   useLayoutEffect(()=>{
@@ -93,7 +111,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
           job.signal.throwIfAborted();
           const item=await addGalleryModel(galleryModel(graph,file.name,readBackgrounds(settings.view?.backgrounds).space));
           if(job.signal.aborted) return;
-          setItems(list=>[...list,item]);if(item.id<0) setSessionOnly(true);
+          setImports(list=>[...list,item]);if(item.id<0) setSessionOnly(true);
         } catch(e) {
           if(job.signal.aborted) return;
           errors.push(file.name+' — '+(e instanceof Error?e.message:'Could not open painting.'));
@@ -102,7 +120,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
       setError(errors.join('\n'));setLoading('');
     });
   }
-  function select(id:number|null) {setSelected(id);setHand(false);setColorOpen(false);}
+  function select(id:GalleryEntry['id']|null) {setSelected(id);setHand(false);setColorOpen(false);}
   function step(delta:number) {
     if(items.length>1 && index>=0) select(items[(index+delta+items.length)%items.length].id);
   }
@@ -120,11 +138,11 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     return ()=>window.removeEventListener('keydown',key);
   });
   async function remove() {
-    if(!current) return;
+    if(typeof current?.id!=='number') return;
     try {
       await removeGalleryModel(current.id);
       if(lifetime.current?.signal.aborted) return;
-      setItems(list=>list.filter(item=>item.id!==current.id));select(null);
+      setImports(list=>list.filter(item=>item.id!==current.id));select(null);
     } catch {setError('Could not remove this painting from the gallery.');}
   }
   return <section className="turntable-panel gallery-panel" ref={host} aria-label="Painting gallery"
@@ -139,7 +157,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
         <button type="button" aria-label="Previous painting" title="Previous painting (←)" disabled={items.length<2} onClick={()=>step(-1)}><Icon name="previous"/></button>
         <span className="gallery-position">{index+1} / {items.length}</span>
         <button type="button" aria-label="Next painting" title="Next painting (→)" disabled={items.length<2} onClick={()=>step(1)}><Icon name="next"/></button>
-        <span className="line"/><button type="button" aria-label="Remove from gallery" title="Remove from gallery" onClick={remove}><Icon name="remove"/></button>
+        {typeof current.id==='number' && <><span className="line"/><button type="button" aria-label="Remove from gallery" title="Remove from gallery" onClick={remove}><Icon name="remove"/></button></>}
       </> : <>
         <span className="editor-title"><Icon name="gallery"/>Gallery</span><span className="line"/>
         <button type="button" ref={addButton} onClick={()=>picker.current?.click()}><Icon name="add"/>Add paintings</button>
@@ -159,7 +177,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
       <input type="file" ref={picker} hidden multiple accept=".chacad" aria-label="Gallery files"
         onChange={e=>{add(Array.from(e.target.files??[]));e.target.value='';}}/>
     </div>
-    {(loading || sessionOnly) && <div className="gallery-status" role="status">{loading || 'Browser storage is limited. Some paintings are available for this session only.'}</div>}
+    {(loading || loadingExamples || sessionOnly) && <div className="gallery-status" role="status">{loading || (loadingExamples?'Opening examples…':'Browser storage is limited. Some paintings are available for this session only.')}</div>}
     {error && <div className="gallery-error" role="alert"><span>{error}</span><button type="button" aria-label="Dismiss gallery error" onClick={()=>setError('')}><Icon name="close"/></button></div>}
     {current ? <div className="spatial-body">
       <div ref={detail} className="viewport space" tabIndex={0} data-painting={current.id} aria-label="Gallery turntable viewport"/>
@@ -176,7 +194,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
         aria-label={'Preview '+item.name} onClick={()=>select(item.id)}>
         <span className="gallery-surface" data-painting={item.id}/><span className="gallery-caption">{item.name}</span>
       </button>)}
-      {!items.length && !loading && <button type="button" className="gallery-empty" onClick={()=>picker.current?.click()}>
+      {!items.length && !loading && !loadingExamples && <button type="button" className="gallery-empty" onClick={()=>picker.current?.click()}>
         <Icon name="open"/>Drop .chacad paintings here</button>}
     </div>}
   </section>;

@@ -1,5 +1,5 @@
 import { Color, InstancedInterleavedBuffer, OrthographicCamera, Scene, type WebGLRenderer } from 'three';
-import type { GalleryItem } from './gallery-collection.ts';
+import type { GalleryEntry } from './gallery-collection.ts';
 import { solidMesh } from './solids.ts';
 import { Turntable, TurntableFraming, radiansPerSecond } from './turntable.ts';
 import type { StudioRenderer } from './renderer.ts';
@@ -8,7 +8,7 @@ class GalleryArtwork {
   readonly scene=new Scene();
   readonly framing:TurntableFraming;
   private meshes:ReturnType<typeof solidMesh>[]=[];
-  constructor(item:GalleryItem) {
+  constructor(item:GalleryEntry) {
     this.framing=new TurntableFraming(item.bounds);
     const count=item.batches.reduce((total,b)=>total+b.data.length/b.stride,0);
     for(const {kind,data,stride} of item.batches) {
@@ -27,12 +27,12 @@ class GalleryArtwork {
 type Tile={art:GalleryArtwork;surface:HTMLElement};
 export class GalleryRenderer {
   private studio:StudioRenderer;
-  private artwork=new Map<number,GalleryArtwork>();
+  private artwork=new Map<GalleryEntry['id'],GalleryArtwork>();
   private tiles:Tile[]=[];
   private camera=new OrthographicCamera();
   private background=new Color();
   private detail?:Turntable;
-  private selected:number|null=null;
+  private selected:GalleryEntry['id']|null=null;
   private angle=0;
   private lastFrame?:number;
   constructor(studio:StudioRenderer) {
@@ -40,12 +40,12 @@ export class GalleryRenderer {
     studio.galleryFrame=this.draw;
     document.addEventListener('visibilitychange',this.wake);
   }
-  setViews(items:GalleryItem[],surfaces:Map<number,HTMLElement>,selected:number|null) {
+  setViews(items:GalleryEntry[],surfaces:Map<string,HTMLElement>,selected:GalleryEntry['id']|null) {
     const ids=new Set(items.map(item=>item.id));
     for(const [id,art] of this.artwork) if(!ids.has(id)) {art.dispose();this.artwork.delete(id);}
     this.tiles=[];
     for(const item of items) {
-      const surface=surfaces.get(item.id);
+      const surface=surfaces.get(String(item.id));
       if(!surface) continue;
       let art=this.artwork.get(item.id);
       if(!art) {art=new GalleryArtwork(item);this.artwork.set(item.id,art);}

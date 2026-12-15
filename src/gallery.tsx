@@ -110,7 +110,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
           setLoading('Adding '+file.name+'…');
           const {graph,settings}=await openPainting(file,job.signal);
           job.signal.throwIfAborted();
-          const item=await addGalleryModel(galleryModel(graph,file.name,readBackgrounds(settings.view?.backgrounds).space));
+          const item=await addGalleryModel(galleryModel(graph,file.name,readBackgrounds(settings.view?.backgrounds).space,settings.layers));
           if(job.signal.aborted) return;
           setImports(list=>[...list,item]);if(item.id<0) setSessionOnly(true);
         } catch(e) {

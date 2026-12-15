@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PaintingLayers } from './layers.ts';
 import { Graph } from './graph.ts';
 import { bedSurfaceColor } from './plate.ts';
 import { defaultBrush, type Brush, type Tool } from './brush.ts';
@@ -67,10 +68,10 @@ function readProfile():Profile {
   return {nozzleDiameterMm:field('nozzleDiameterMm'),filament:field('filament'),slicerPreset:field('slicerPreset'),
     supports:field('supports'),infill:field('infill'),brim:field('brim'),jobTransfer:field('jobTransfer')};
 }
-function Button({icon,label,onClick,pressed,disabled,text}:{
-  icon:string;label:string;onClick:()=>void;pressed?:boolean;disabled?:boolean;text?:string
+function Button({icon,label,onClick,pressed,disabled,text,className}:{
+  icon:string;label:string;onClick:()=>void;pressed?:boolean;disabled?:boolean;text?:string;className?:string
 }) {
-  return <button type="button" title={label} aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}><Icon name={icon}/>{text && <span>{text}</span>}</button>;
+  return <button type="button" className={className} title={label} aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}><Icon name={icon}/>{text && <span>{text}</span>}</button>;
 }
 function TurntablePanel({view,onExit}:{view:StudioRenderer;onExit:()=>void}) {
   const surface=useRef<HTMLDivElement>(null);
@@ -98,6 +99,8 @@ function TurntablePanel({view,onExit}:{view:StudioRenderer;onExit:()=>void}) {
 type Surface='front'|'space'|'print';
 type Menu='file'|'brush'|'profile'|'reference'|'front-color'|'space-color'|'sculpt'|null;
 function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo:{current?:LoadedPhoto};initialFile?:StudySettings;initialError?:string}) {
+  const [layerStore]=useState(()=>({current:initialFile?.layers??new PaintingLayers(graph.current)}));
+  const photoOwner=useRef(layerStore.current.items[initialFile?.referenceLayer??0]);
   const renderer=useRef<StudioRenderer|null>(null), input=useRef<Input|null>(null);
   const canvas=useRef<HTMLCanvasElement>(null), front=useRef<HTMLDivElement>(null), space=useRef<HTMLDivElement>(null), print=useRef<HTMLDivElement>(null);
   const cursor=useRef<HTMLDivElement>(null), picker=useRef<HTMLInputElement>(null), shell=useRef<HTMLElement>(null);
@@ -129,51 +132,62 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
   const [opening,setOpening]=useState(false),[exporting,setExporting]=useState(false);
   const exportBusy=useRef(false);
   currentBrush.current=brush;
-  function settings():StudySettings {return {brush:currentBrush.current,view:renderer.current?.state(),reference:photo.current};}
+  function settings():StudySettings {
+    renderer.current?.rememberFraming();
+    const layers=layerStore.current,owner=layers.items.indexOf(photoOwner.current);
+    return {brush:currentBrush.current,view:renderer.current?.state(),layers,reference:owner>=0?photo.current:undefined,referenceLayer:Math.max(0,owner)};
+  }
   function file() {return packPainting(graph.current,settings());}
   const saveLocal=()=>{
     const turn=++generation.current;
     clearTimeout(saveTimer.current);
     saveTimer.current=window.setTimeout(async()=>{
-      if(graph.current.drawing) {saveLocal();return;}
+      if(layerStore.current.active.graph.drawing) {saveLocal();return;}
       try {await remember(file());if(generation.current===turn) setSaveState('Saved locally');}
       catch {if(generation.current===turn) setSaveState('Local save unavailable');}
     },500);
   };
-  const commit=()=>{unsaved.current=true;setSaveState('Saving…');update(n=>n+1);saveLocal();};
+  const commit=()=>{graph.current.revision=crypto.randomUUID();unsaved.current=true;setSaveState('Saving…');update(n=>n+1);saveLocal();};
   function replace(g:Graph,f?:StudySettings,reference?:LoadedPhoto) {
     setGalleryOpen(false);
     setShowTurntable(false);
     importJob.current?.abort();importJob.current=null;setOpening(false);
     clearTimeout(saveTimer.current);generation.current++;
-    input.current?.cancel();setBackgrounds(readBackgrounds(f?.view?.backgrounds));graph.current=g;renderer.current?.setGraph(g);renderer.current?.restore(f?.view);
-    photoRequest.current++;photo.current=reference;renderer.current?.setReference(reference);setPlacing(false);
+    input.current?.cancel();setBackgrounds(readBackgrounds(f?.view?.backgrounds));graph.current=g;layerStore.current=f?.layers??new PaintingLayers(g);
+    photoOwner.current=layerStore.current.items[f?.referenceLayer??0];renderer.current?.setGraph(g,layerStore.current);renderer.current?.restore(f?.view);
+    photoRequest.current++;photo.current=reference;renderer.current?.setReference(activePhoto());setPlacing(false);
     setBrush(restoreBrush(f?.brush));setName(g.name);setZoom(Math.round((renderer.current?.zoom??1)*100));
     unsaved.current=false;setSaveState('');setMenu(null);setError('');update(n=>n+1);saveLocal();
   }
+  function activePhoto() {
+    const active=layerStore.current.active;
+    return active.visible && active===photoOwner.current?photo.current:undefined;
+  }
   function editPhoto(next?:LoadedPhoto) {
-    photoRequest.current++;photo.current=next;renderer.current?.setReference(next);
-    graph.current.revision=crypto.randomUUID();commit();
+    photoRequest.current++;photo.current=next;photoOwner.current=layerStore.current.active;renderer.current?.setReference(next);
+    commit();
   }
   function choosePhoto() {setMenu(null);setPlacing(false);photoPicker.current?.click();}
   async function placePhoto(file?:File,center?:{x:number;y:number}) {
     if(!file) return;
-    const request=++photoRequest.current,g=graph.current;
+    const owner=layerStore.current.active;
+    if(!owner.visible) return;
+    const request=++photoRequest.current,g=owner.graph;
     setMenu(null);setPlacing(false);
     try {
       const point=center??{x:g.width/2,y:g.height/2};
       const reference={source:file,scale:1,opacity:0.5,...point};
-      checkReferenceFits(g,{...settings(),reference});
+      checkReferenceFits(graph.current,{...settings(),reference});
       const loaded=await loadPhoto(reference);
-      if(request===photoRequest.current) {setError('');editPhoto(loaded);adjustReference();}
+      if(request===photoRequest.current && layerStore.current.active===owner && owner.visible) {setError('');editPhoto(loaded);adjustReference();}
     } catch(e) {if(request===photoRequest.current) setError(e instanceof Error?e.message:'Could not place the reference image.');}
   }
   function adjustReference() {input.current?.dismissPalette();setMenu(null);setMobile('front');setPlacing(true);}
   function canvasPoint(x:number,y:number) {
-    const p=renderer.current!.point(x,y),g=graph.current;
+    const p=renderer.current!.point(x,y),g=layerStore.current.active.graph;
     return {x:Math.max(0,Math.min(g.width,p.x)),y:Math.max(0,Math.min(g.height,p.y))};
   }
-  function canReplace() {return (!unsaved.current && !graph.current.drawing) || window.confirm('Replace this study? Save a file first to keep a separate copy.');}
+  function canReplace() {return (!unsaved.current && !layerStore.current.active.graph.drawing) || window.confirm('Replace this study? Save a file first to keep a separate copy.');}
   function save() {
     const saveFile=async()=>{
       if(exportBusy.current) return;
@@ -190,26 +204,33 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
     };
     if(input.current) input.current.afterStroke(saveFile);else saveFile();
   }
-  function history(redo:boolean) {
-    const g=graph.current;
-    if(input.current?.dismissPalette()) return;
-    input.current?.afterStroke(()=>{
-      if(!(redo?g.canRedo:g.canUndo)) return;
-      if(redo) g.redo(); else g.undo();
-      renderer.current?.changed();commit();
+  function changeLayers(action:(layers:PaintingLayers,view:StudioRenderer)=>void) {
+    const view=renderer.current;if(!view) return;
+    input.current?.changeLayer(()=>{
+      view.rememberFraming();
+      action(layerStore.current,view);
+      view.activateLayer();view.setReference(activePhoto());
+      setPlacing(false);setMenu(null);setZoom(Math.round(view.zoom*100));commit();
     });
+  }
+  function history(redo:boolean) {
+    if(input.current?.dismissPalette()) return;
+    if(finishing || (redo?layerStore.current.canRedo:layerStore.current.canUndo)) changeLayers(layers=>layers.history(redo));
+  }
+  function captureLayer() {
+    changeLayers((_,view)=>{view.captureLayer();setMobile('front');});
   }
   useEffect(()=>{
     let view:StudioRenderer;
     try {
-      view=new StudioRenderer(canvas.current!,{front:front.current!,space:space.current!,print:print.current!},graph.current);
+      view=new StudioRenderer(canvas.current!,{front:front.current!,space:space.current!,print:print.current!},graph.current,layerStore.current);
     } catch {setError('WebGL 2 is unavailable. Enable hardware acceleration or open this study in another browser.');return;}
-    renderer.current=view;view.restore(initialFile?.view);view.setReference(photo.current);setZoom(Math.round(view.zoom*100));
+    renderer.current=view;view.restore(initialFile?.view);view.setReference(activePhoto());setZoom(Math.round(view.zoom*100));
     view.previewStatus=pending=>{
       const label=pending?'Updating':'Live estimate';
       if(previewStatus.current && previewStatus.current.textContent!==label) previewStatus.current.textContent=label;
     };
-    input.current=new Input(front.current!,view,cursor.current!,spatialCursor.current!,lassoOverlay.current!,()=>currentBrush.current,commit,()=>setZoom(Math.round(view.zoom*100)),setFinishing,setShadeSelection);
+    input.current=new Input(front.current!,view,cursor.current!,spatialCursor.current!,lassoOverlay.current!,()=>currentBrush.current,()=>{layerStore.current.stroke();commit();},()=>setZoom(Math.round(view.zoom*100)),setFinishing,setShadeSelection);
     return ()=>{clearTimeout(saveTimer.current);photoRequest.current++;importJob.current?.abort();input.current?.dispose();view.dispose();};
   },[]);
   useEffect(()=>{input.current?.setSpatialTool(spatialTool,spatialRadius,spatialStrength);},[spatialTool,spatialRadius,spatialStrength]);
@@ -289,7 +310,11 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
   const lassoTool=brush.tool==='lasso' || brush.tool==='shade';
   const hasSettings=brush.tool!=='pan' && brush.tool!=='shade';
   const g=graph.current, active=tools.find(t=>t.id===brush.tool)!;
-  const ref=photo.current;
+  const layers=layerStore.current,ref=activePhoto();
+  const strip=useRef<HTMLElement>(null);
+  useLayoutEffect(()=>{
+    strip.current?.querySelector('[aria-pressed="true"]')?.parentElement?.scrollIntoView({block:'nearest',inline:'nearest'});
+  },[layers.active]);
   function backgroundControl(key:keyof Backgrounds) {
     const id=key==='front'?'front-color':'space-color',label=key==='front'?'Canvas background':'Spatial background';
     return <div className="menu-anchor" data-menu>
@@ -298,7 +323,7 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
       {menu===id && <BackgroundPicker color={backgrounds[key]} original={defaultBackgrounds[key]} label={label} onChange={color=>{
         if(color===backgrounds[key]) return;
         const next={...backgrounds,[key]:color};renderer.current?.setBackgrounds(next);setBackgrounds(next);
-        g.revision=crypto.randomUUID();commit();
+        commit();
       }}/>}
     </div>;
   }
@@ -318,9 +343,9 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
         </div>
         <button ref={galleryButton} type="button" title="Gallery" aria-label="Gallery"
           onClick={()=>input.current?.afterStroke(()=>{setMenu(null);setGalleryOpen(true);})}><Icon name="gallery"/><span>Gallery</span></button>
-        <i className="line"/><Button icon="undo" label="Undo" disabled={!g.canUndo && !finishing} onClick={()=>history(false)}/><Button icon="redo" label="Redo" disabled={!g.canRedo} onClick={()=>history(true)}/>
+        <i className="line"/><Button icon="undo" label="Undo" disabled={!layers.canUndo && !finishing} onClick={()=>history(false)}/><Button icon="redo" label="Redo" disabled={!layers.canRedo} onClick={()=>history(true)}/>
         <input className="doc-name" aria-label="Painting name" maxLength={100} value={name} onChange={e=>{setName(e.target.value);}}
-          onBlur={()=>{const n=name.trim()||'Untitled';setName(n);if(g.name!==n){g.name=n;g.revision=crypto.randomUUID();commit();}}}
+          onBlur={()=>{const n=name.trim()||'Untitled';setName(n);if(g.name!==n){g.name=n;commit();}}}
           onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur();}}/>
         <div className="file-actions">
           <Button icon="printer" label="Toggle print preview" text="Print preview" pressed={preview} onClick={togglePrint}/><i className="line"/>
@@ -361,12 +386,12 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
           {brush.tool==='smooth' && brushSlider('strength','Strength','Smooth strength')}
           {brush.tool==='connect' && brushSlider('edgeWidth',brush.linkMode==='resize'?'Resize':'Width','Connection width')}
           <span className="grow"/>{backgroundControl('front')}
-          <div className="menu-anchor" data-menu><Button icon="paper" label={ref?'Reference image settings':'Place reference image'} pressed={menu==='reference'} onClick={()=>ref?setMenu(menu==='reference'?null:'reference'):choosePhoto()}/>
+          <div className="menu-anchor" data-menu><Button icon="paper" disabled={!layers.active.visible} label={ref?'Reference image settings':'Place reference image'} pressed={menu==='reference'} onClick={()=>ref?setMenu(menu==='reference'?null:'reference'):choosePhoto()}/>
             {ref && menu==='reference' && <div className="popup reference-settings">
               <Slider label="Opacity" help="Controls how strongly the reference photo shows through the canvas." min={0} max={100} step={0.1} value={ref.opacity*100} unit="%" set={v=>editPhoto({...ref,opacity:v/100})}/>
               <Slider label="Size" help="Scales the reference photo proportionally. 100% fits its original proportions to the canvas." min={minPhotoScale*100} max={maxPhotoScale*100} step={0.1} value={ref.scale*100} unit="%" set={v=>editPhoto({...ref,scale:v/100})}/>
               <div className="mode-buttons"><button onClick={adjustReference}>Transform</button>
-                <button onClick={()=>editPhoto({...ref,x:g.width/2,y:g.height/2,scale:1})}>Fit</button>
+                <button onClick={()=>editPhoto({...ref,x:layers.active.graph.width/2,y:layers.active.graph.height/2,scale:1})}>Fit</button>
                 <button onClick={()=>{editPhoto();setMenu(null);}}>Remove</button></div>
             </div>}
           </div>
@@ -398,12 +423,25 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
           {ref && placing && renderer.current && <ReferenceTransform photo={ref} store={photo} view={renderer.current} commit={editPhoto} done={()=>setPlacing(false)}/>}
           </div>
         </div>
+        <nav ref={strip} className="layer-strip" aria-label="Painting layers" onMouseLeave={()=>renderer.current?.hoverLayer()}
+          onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) renderer.current?.hoverLayer();}}>
+          {layers.items.map((l,i)=><div key={l.graph.id} className="layer-entry" onMouseEnter={()=>renderer.current?.hoverLayer(l)}
+            onFocus={()=>renderer.current?.hoverLayer(l)}>
+            <button aria-label={'Select Layer '+(i+1)} aria-pressed={layers.active===l}
+              onClick={()=>{if(l!==layers.active) changeLayers(stack=>stack.select(l));}}>Layer {i+1}</button>
+            <Button icon={l.visible?'eye':'eyeOff'} label={(l.visible?'Hide':'Show')+' Layer '+(i+1)}
+              onClick={()=>changeLayers(stack=>stack.toggle(l))}/>
+          </div>)}
+        </nav>
       </section>
       {separator('x')}
       <div className="secondary">
         <section className="editor space-editor">
           <div className="spatial-body">
             <div ref={space} tabIndex={0} className={'viewport space '+spatialTool} aria-label="Orbit spatial view">
+              <svg className="capture-guide" aria-hidden="true" viewBox={`0 0 ${layers.root.width} ${layers.root.height}`} preserveAspectRatio="xMidYMid meet">
+                <rect width={layers.root.width} height={layers.root.height} vectorEffect="non-scaling-stroke"/>
+              </svg>
               <div ref={spatialCursor} className="cursor spatial-cursor" hidden/>
               <span className="view-hint">{spatialTool==='sculpt'?'Drag to push · Option / Alt to pull · Space to orbit':spatialTool==='hand'?'Drag to pan':'Drag to orbit'}</span>
             </div>
@@ -417,6 +455,7 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
                   <Slider label="Strength" help="Sets how far a pass pushes particles in depth. Hold Option or Alt to pull them forward." value={spatialStrength} min={1} max={100} step={0.1} unit="%" set={setSpatialStrength}/>
                 </div>}
               </div>}
+              <Button className="capture-layer" icon="capture" label="New layer from spatial view" onClick={captureLayer}/>
             </LiquidToolRail>
           </div></section>
         {preview && separator('y')}
@@ -437,7 +476,7 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
         setGalleryOpen(false);requestAnimationFrame(()=>galleryButton.current?.focus({preventScroll:true}));
       }}/>}
     </main>
-    <footer><span className="status-tool"><Icon name={brush.tool} size={14}/>{active.name}</span><i className="line"/><span>{integer.format(g.dots.count)} nodes</span><span>{integer.format(g.links.size)} edges</span><span className="grow"/><span className="save-state">{opening?'Opening painting…':exporting?'Saving file…':finishing?'Finishing stroke…':saveState}</span></footer>
+    <footer><span className="status-tool"><Icon name={brush.tool} size={14}/>{layers.active.visible?active.name:'Layer '+(layers.items.indexOf(layers.active)+1)+' hidden'}</span><i className="line"/><span>{integer.format(layers.items.reduce((n,l)=>n+l.graph.dots.count,0))} nodes</span><span>{integer.format(layers.items.reduce((n,l)=>n+l.graph.links.size,0))} edges</span><span className="grow"/><span className="save-state">{opening?'Opening painting…':exporting?'Saving file…':finishing?'Finishing stroke…':saveState}</span></footer>
     {error && <div className="alert" role="alert">{error}<Button icon="close" label="Dismiss error" onClick={()=>setError('')}/></div>}
   </div>;
 }
@@ -448,7 +487,7 @@ async function start() {
     if(saved) {
       const loaded=await openPainting(saved);
       reference=loaded.settings.reference && await loadPhoto(loaded.settings.reference);
-      g=loaded.graph;initialFile={brush:loaded.settings.brush,view:loaded.settings.view};
+      g=loaded.graph;initialFile=loaded.settings;
     }
   }
   catch {initialFile=undefined;message='Could not recover a local study. You can open a saved painting from File.';}

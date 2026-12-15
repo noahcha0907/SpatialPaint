@@ -24,6 +24,9 @@ button:focus-visible,input:focus-visible,[role=separator]:focus-visible,.viewpor
 .view-actions {position:relative;gap:12px;margin-top:4px;padding-top:5px}
 .view-actions::before {content:"";position:absolute;inset:0 2px auto;height:1px;background:linear-gradient(90deg,transparent,var(--glass-line) 9%,var(--glass-line) 91%,transparent)}
 .toolbar-group {position:relative;min-height:30px}
+:where(.document-bar,.toolbar-group,.file-actions,.editor-bar,.toolbar-group>.menu-anchor,.editor-bar>.menu-anchor)>button:has(>svg:only-child) {
+  min-width:clamp(34px,4vw,42px);
+}
 .paint-controls {flex:1}
 .space-controls {padding-left:12px}
 .space-controls::before {content:"";width:1px;height:16px;position:absolute;left:0;top:50%;transform:translateY(-50%);background:var(--glass-line)}
@@ -55,6 +58,8 @@ button:focus-visible,input:focus-visible,[role=separator]:focus-visible,.viewpor
 .divider:hover,.divider:focus-visible {background:#739bbd}
 .divider.x {cursor:col-resize}.divider.y {cursor:row-resize}
 .space {cursor:grab}.space:active {cursor:grabbing}
+.capture-guide {display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#d4edff;stroke-width:2}
+.spatial-body:has(.capture-layer:is(:hover,:focus-visible)) .capture-guide {display:block}
 .view-hint {position:absolute;bottom:10px;left:11px;font-size:12px;color:#d0d4d7;pointer-events:none;text-shadow:0 1px 3px #151617}
 .save-state {color:#b1b5b9}.estimate,.zoom {color:var(--glass-muted)}
 .estimate,.zoom,.save-state {font-size:12px;font-variant-numeric:tabular-nums}.estimate {white-space:nowrap}
@@ -131,7 +136,7 @@ footer .line{height:11px;margin:0}.status-tool {display:flex;align-items:center;
 .space-editor:has(.sculpt-settings) {position:relative;z-index:4}
 .spatial-tools {position:absolute;z-index:2;left:var(--float-gap);top:var(--float-gap)}
 .spatial-tools .menu-anchor:has(.sculpt-settings) {position:static}
-.sculpt-settings {top:0;left:calc(100% + 6px);width:min(340px,calc(100cqw - 2 * var(--float-gap) - var(--tool-size) - 2 * var(--tool-inset) - 6px));display:grid;gap:9px;padding:12px;
+.sculpt-settings {top:0;left:calc(100% + 6px);width:min(340px,calc(100cqw - 2 * var(--float-gap) - var(--tool-width) - 2 * var(--tool-inset) - 6px));display:grid;gap:9px;padding:12px;
   max-height:calc(100dvh - 155px);overflow:auto}
 .space.sculpt,.space.sculpt:active {cursor:crosshair}
 .space.sculpt[data-space-held] {cursor:grab}
@@ -154,8 +159,12 @@ footer .line{height:11px;margin:0}.status-tool {display:flex;align-items:center;
   }
 }
 @container (max-height:175px) {
-  .space-editor .liquid-rail {flex-direction:row;--tool-size:26px;--tool-gap:1px;--tool-inset:3px}
-  .space-editor .liquid-lens {transform:translateX(calc(var(--active-slot) * (var(--tool-size) + var(--tool-gap))))}
+  .space-editor .liquid-rail {
+    flex-direction:row;--tool-height:26px;--tool-gap:1px;--tool-inset:3px;
+    --tool-width:min(40px,calc((100cqw - 2 * var(--float-gap) - 2 * var(--tool-inset) - 3 * var(--tool-gap)) / 4));
+  }
+  .space-editor .liquid-rail:has(>.menu-anchor) {flex-wrap:wrap;max-width:calc(100cqw - 2 * var(--float-gap))}
+  .space-editor .liquid-lens {transform:translateX(calc(var(--active-slot) * (var(--tool-width) + var(--tool-gap))))}
   .space-editor .sculpt-settings {top:calc(100% + 6px);left:0;right:auto;width:min(340px,calc(100cqw - 2 * var(--float-gap)))}
 }
 @container (max-height:220px) {
@@ -237,5 +246,18 @@ footer .line{height:11px;margin:0}.status-tool {display:flex;align-items:center;
   .lasso-help{max-width:calc(100% - 20px)}
 }
 @media(max-height:480px) {
-  .liquid-rail {--tool-size:26px;--tool-gap:1px;--tool-inset:3px}
+  .liquid-rail {--tool-height:26px;--tool-gap:1px;--tool-inset:3px}
+}
+
+.layer-strip {
+  display:flex;align-items:center;gap:4px;flex:none;overflow-x:auto;scrollbar-width:thin;
+  padding:2px var(--float-gap);background:#203f57;color:#d2d7da;
+}
+.layer-entry {display:flex;align-items:center;flex:none;border-radius:999px}
+.layer-entry:has([aria-pressed=true]) {background:var(--glass-surface)}
+.layer-entry button {height:26px;min-width:24px;padding-inline:6px;border-radius:999px;font-size:12px}
+.layer-entry button[aria-pressed=true] {background:transparent;border-color:transparent;color:white}
+.layer-entry svg {width:14px;height:14px}
+@media(max-width:700px) {
+  .mobile-front .layer-strip {padding-bottom:44px}
 }

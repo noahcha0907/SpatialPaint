@@ -1,14 +1,17 @@
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { PaintingLayers } from './layers.ts';
 import { Graph, shapes, type Dot, type Link, type Painting, type PaintingHeader } from './graph.ts';
 import type { Brush } from './brush.ts';
 import type { ViewState } from './renderer.ts';
 import { photoSource, type ReferencePhoto } from './reference-photo.ts';
 
-export type StudySettings={brush?:Brush;view?:ViewState;reference?:ReferencePhoto};
+export type StudySettings={brush?:Brush;view?:ViewState;reference?:ReferencePhoto;layers?:PaintingLayers;referenceLayer?:number};
 export type StudyFile=Painting & StudySettings;
 
 const signature=new TextEncoder().encode('CHACAD01');
 const photoSignature=new TextEncoder().encode('CHACAD02');
 const sculptSignature=new TextEncoder().encode('CHACAD03');
+const layerSignature=new TextEncoder().encode('CHACAD04');
 const prefixBytes=20,baseNodeBytes=32,sculptNodeBytes=36,edgeBytes=20;
 const maxBytes=256*1024*1024;
 function checkSize(bytes:number) {
@@ -25,9 +28,30 @@ function fileLayout(graph:Graph,{brush,view,reference}:StudySettings) {
   checkSize(length+(reference?.source.size??0));
   return {meta,length,nodeBytes};
 }
-export function checkReferenceFits(graph:Graph,settings:StudySettings) {fileLayout(graph,settings);}
+export function checkReferenceFits(graph:Graph,settings:StudySettings) {
+  let total=fileLayout(graph,settings).length+(settings.reference?.source.size??0);
+  for(const l of settings.layers?.items.slice(1)??[]) total+=fileLayout(l.graph,{}).length;
+  checkSize(total);
+}
 
 export function packPainting(graph:Graph,settings:StudySettings):Blob {
+  const stack=settings.layers;
+  if(stack && (stack.items.length>1 || !stack.active.visible)) {
+    const parts:Blob[]=[],layers=[];
+    let total=12;
+    for(const [i,l] of stack.items.entries()) {
+      const options:StudySettings=i===0?{...settings,layers:undefined}:{};
+      const size=fileLayout(l.graph,options).length+(options.reference?.source.size??0);
+      total+=size;checkSize(total);
+      parts.push(packPainting(l.graph,options));
+      layers.push({size,visible:l.visible,origin:new Vector3().setFromMatrixPosition(l.frame).toArray(),
+        rotation:new Quaternion().setFromRotationMatrix(l.frame).toArray(),zoom:l.zoom,panX:l.panX,panY:l.panY});
+    }
+    const meta=new TextEncoder().encode(JSON.stringify({layers,active:stack.items.indexOf(stack.active),referenceLayer:settings.referenceLayer??0}));
+    checkSize(total+meta.length);
+    const prefix=new Uint8Array(12);prefix.set(layerSignature);new DataView(prefix.buffer).setUint32(8,meta.length,true);
+    return new Blob([prefix,meta,...parts],{type:'application/octet-stream'});
+  }
   const {meta,length,nodeBytes}=fileLayout(graph,settings),dots=graph.dots,edges=graph.links;
   const buffer=new ArrayBuffer(length),bytes=new Uint8Array(buffer),data=new DataView(buffer);
   bytes.set(graph.sculptedCount ? sculptSignature : settings.reference ? photoSignature : signature);
@@ -96,13 +120,46 @@ async function restore(header:PaintingHeader & StudySettings,nodes:Iterable<Dot>
   }
 }
 
-export async function openPainting(source:Blob|StudyFile,signal?:AbortSignal) {
+async function openLayers(file:Blob,prefix:Uint8Array,signal?:AbortSignal) {
+  if(prefix.length<12) throw Error('Incomplete layer header.');
+  let offset=12+new DataView(prefix.buffer).getUint32(8,true);
+  if(offset>file.size) throw Error('Invalid layer header.');
+  const {layers,active,referenceLayer}=JSON.parse(await file.slice(12,offset).text());
+  const validIndex=(v:number)=>Number.isInteger(v) && v>=0 && v<layers.length;
+  if(!Array.isArray(layers) || !validIndex(active) || !validIndex(referenceLayer)) throw Error('Invalid layer selection.');
+  let stack:PaintingLayers|undefined,settings:StudySettings={};
+  const ids=new Set<string>();
+  for(const l of layers) {
+    if(!l || !Number.isSafeInteger(l.size) || l.size<prefixBytes || offset+l.size>file.size ||
+       typeof l.visible!=='boolean' || !Array.isArray(l.origin) || l.origin.length!==3 ||
+       !Array.isArray(l.rotation) || l.rotation.length!==4 || Math.abs(1-Math.hypot(...l.rotation))>0.00001 ||
+       ![...l.origin,...l.rotation,l.zoom,l.panX,l.panY].every(Number.isFinite) || l.zoom<=0) throw Error('Invalid layer frame.');
+    const section=file.slice(offset,offset+l.size);offset+=l.size;
+    const sig=new Uint8Array(await section.slice(0,8).arrayBuffer());
+    if(![signature,photoSignature,sculptSignature].some(s=>s.every((b,i)=>sig[i]===b))) throw Error('Invalid layer records.');
+    const part=await openPainting(section,signal);
+    if(ids.has(part.graph.id)) throw Error('Duplicate layer identity.');
+    ids.add(part.graph.id);
+    const frame=new Matrix4().makeRotationFromQuaternion(new Quaternion(...l.rotation).normalize()).setPosition(...l.origin as [number,number,number]);
+    if(!stack) {
+      if(!frame.equals(new Matrix4())) throw Error('Invalid base layer frame.');
+      stack=new PaintingLayers(part.graph);settings=part.settings;
+      Object.assign(stack.active,{visible:l.visible,zoom:l.zoom,panX:l.panX,panY:l.panY});
+    } else stack.items.push({graph:part.graph,frame,visible:l.visible,zoom:l.zoom,panX:l.panX,panY:l.panY});
+  }
+  if(!stack || offset!==file.size) throw Error('Invalid layer record lengths.');
+  stack.select(stack.items[active]);
+  return {graph:stack.root,settings:{...settings,layers:stack,referenceLayer}};
+}
+
+export async function openPainting(source:Blob|StudyFile,signal?:AbortSignal):Promise<{graph:Graph;settings:StudySettings}> {
   if(source instanceof Blob) {
     checkSize(source.size);
     const first=new Uint8Array(await source.slice(0,2).arrayBuffer());
     const file=first[0]===0x1f && first[1]===0x8b ? await inflate(source) : source;
     signal?.throwIfAborted();
     const prefix=new Uint8Array(await file.slice(0,prefixBytes).arrayBuffer());
+    if(layerSignature.every((b,i)=>prefix[i]===b)) return openLayers(file,prefix,signal);
     const sculpted=sculptSignature.every((byte,i)=>prefix[i]===byte);
     const nodeBytes=sculpted ? sculptNodeBytes : baseNodeBytes;
     const photoOnly=photoSignature.every((byte,i)=>prefix[i]===byte);

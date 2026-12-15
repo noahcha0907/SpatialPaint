@@ -1,20 +1,32 @@
+import { Box3, Vector3 } from 'three';
+import type { PaintingLayers } from './layers.ts';
 import { shapes, type Graph, type MarkShape } from './graph.ts';
 import { artworkBounds, type ArtworkBounds } from './turntable.ts';
 
-export type GalleryBatch={kind:MarkShape|'link';stride:number;data:Float32Array};
+export type GalleryBatch={kind:MarkShape|'link';stride:number;data:Float32Array;frame?:number[]};
 export type GalleryModel={name:string;background:string;bounds:ArtworkBounds;batches:GalleryBatch[]};
 export type GalleryItem=GalleryModel & {id:number};
 export type GalleryEntry=GalleryModel & {id:number|string};
 
-export function galleryModel(graph:Graph,filename:string,background:string):GalleryModel {
+export function galleryModel(graph:Graph,filename:string,background:string,layers?:PaintingLayers):GalleryModel {
   const batches:GalleryBatch[]=[];
-  for(const [i,records] of [graph.segments,...graph.solids].entries()) {
-    if(records.count) batches.push({kind:i===0?'link':shapes[i-1],stride:records.stride,
-      data:records.data.slice(0,records.count*records.stride)});
+  const box=new Box3();
+  for(const l of layers?.items??[{graph,frame:undefined,visible:true}]) {
+    if(!l.visible) continue;
+    for(const [i,records] of [l.graph.segments,...l.graph.solids].entries()) {
+      if(records.count) batches.push({kind:i===0?'link':shapes[i-1],stride:records.stride,
+        frame:l.frame?.toArray(),data:records.data.slice(0,records.count*records.stride)});
+    }
+    if(l.graph.dots.count) {
+      const b=artworkBounds(l.graph);
+      const local=new Box3(new Vector3(b.minX,b.minY,b.minZ),new Vector3(b.maxX,b.maxY,b.maxZ));
+      box.union(l.frame?local.applyMatrix4(l.frame):local);
+    }
   }
+  const bounds=box.isEmpty()?artworkBounds(graph):{minX:box.min.x,minY:box.min.y,minZ:box.min.z,maxX:box.max.x,maxY:box.max.y,maxZ:box.max.z};
   const name=graph.name.trim();
   return {name:name && name!=='Untitled'?name:filename.replace(/\.chacad$/i,'')||'Untitled',
-    background,bounds:artworkBounds(graph),batches};
+    background,bounds,batches};
 }
 
 // A separate database lets existing editor tabs keep their autosave connection.

@@ -7,7 +7,7 @@ export type Link = { id: number; a: number; b: number; r: number };
 type RecordChange<T> = { before?: T; after?: T };
 type Delta = { dots: Map<number, RecordChange<Dot>>; links: Map<number, RecordChange<Link>> };
 export type Painting = {
-  version: 1|2|3|4|5; id: string; revision: string; name: string; width: number; height: number;
+  version: 1|2|3|4|5|6; id: string; revision: string; name: string; width: number; height: number;
   depthSpan: number; units: 'document'; tone: 'srgb'; nodes: Dot[]; edges: Link[];
 };
 export type PaintingHeader=Omit<Painting,'nodes'|'edges'>;
@@ -28,7 +28,7 @@ const inFrontOf=(p:Dot,q:Dot)=>p.d<q.d ||
 
 // Nearest centerline depth under a projected brush disk. A point probe uses
 // the same projection with radius zero. Link caps retain their endpoint depth.
-function linkDepthUnderDisk(a:Dot,b:Dot,width:number,x:number,y:number,r:number) {
+export function linkDepthUnderDisk(a:Pick<Dot,'x'|'y'|'d'>,b:Pick<Dot,'x'|'y'|'d'>,width:number,x:number,y:number,r:number) {
   const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
   if(length<0.00001) return Math.hypot(x-a.x,y-a.y)<=r+width ? Math.min(a.d,b.d) : Infinity;
   const along=((x-a.x)*dx+(y-a.y)*dy)/length,across=Math.abs((y-a.y)*dx-(x-a.x)*dy)/length;
@@ -113,6 +113,7 @@ export class PackedRecords {
 }
 
 export class Graph {
+  foreignDepth?: (x:number,y:number,r:number)=>number;
   id = crypto.randomUUID() as string;
   revision = crypto.randomUUID() as string;
   name = 'Untitled';
@@ -426,7 +427,7 @@ export class Graph {
         if((p.x-px)**2+(p.y-py)**2>p.r*p.r) continue;
         if(!visible || inFrontOf(p,visible)) visible=p;
       }
-      if(!visible || visible.tone!==ink) return false;
+      if(!visible || visible.tone!==ink || (this.foreignDepth?.(px,py,0)??Infinity)<visible.d) return false;
       const depth=visible.d;
       return !links.some(e=>linkDepthUnderDisk(e.a,e.b,e.width,px,py,0)<depth);
     });
@@ -443,6 +444,8 @@ export class Graph {
       originals.push(original);
       depth=Math.min(depth,original.d);
     }
+    const foreign=this.foreignDepth?.(x,y,r)??Infinity;
+    depth=Math.min(depth,foreign-r);
     if(originals.length) {
       let shift=0;
       for(const p of originals) {
@@ -453,7 +456,7 @@ export class Graph {
         const target=p.d+shift;
         if(target>this.node(p.id)!.d) this.changeDepth(p.id,target,'preserve');
       }
-    } else depth=paintDepth(this.nextDot,tone,spread,this.depthSpan);
+    } else if(!Number.isFinite(depth)) depth=paintDepth(this.nextDot,tone,spread,this.depthSpan);
     // A fresh mark can also cover a crossing link with both endpoints outside
     // the brush. The mark wins at equal depth through the canvas draw order.
     for(const e of links) depth=Math.min(depth,linkDepthUnderDisk(e.a,e.b,e.width,x,y,r));
@@ -530,7 +533,7 @@ export class Graph {
   }
   header(): PaintingHeader {
     if(this.drawing) throw Error('Finish the current stroke before saving.');
-    return {version:this.sculptedCount ? 5 : this.frontDepth<0 ? 4 : 3,id:this.id,revision:this.revision,name:this.name,width:this.width,height:this.height,depthSpan:this.depthSpan,units:'document',tone:'srgb'};
+    return {version:this.frontDepth<Math.min(0,Math.fround(plateDepthLimits(this.depthSpan).front)) ? 6 : this.sculptedCount ? 5 : this.frontDepth<0 ? 4 : 3,id:this.id,revision:this.revision,name:this.name,width:this.width,height:this.height,depthSpan:this.depthSpan,units:'document',tone:'srgb'};
   }
   snapshot(): Painting {
     return {...this.header(),
@@ -544,18 +547,18 @@ export class Graph {
     return step.value;
   }
   static *restore(v:PaintingHeader,nodes:Iterable<Dot>,edges:Iterable<Link>) {
-    if (!v || ![1,2,3,4,5].includes(v.version) || v.units!=='document' || v.tone!=='srgb' || typeof v.name!=='string' ||
+    if (!v || ![1,2,3,4,5,6].includes(v.version) || v.units!=='document' || v.tone!=='srgb' || typeof v.name!=='string' ||
         typeof v.id!=='string' || typeof v.revision!=='string' || !v.id || !v.revision ||
         ![v.width,v.height,v.depthSpan].every(positive)) throw Error('Unsupported or invalid ChaCAD document.');
     const g=new Graph();
     g.id=v.id; g.revision=v.revision; g.name=v.name.slice(0,100); g.width=v.width; g.height=v.height; g.depthSpan=v.depthSpan;
-    const minDepth=v.version>=4 ? Math.min(0,Math.fround(plateDepthLimits(v.depthSpan).front)) : 0;
+    const minDepth=v.version===6 ? -Infinity : v.version>=4 ? Math.min(0,Math.fround(plateDepthLimits(v.depthSpan).front)) : 0;
     let processed=0;
     for (const p of nodes) {
       if (!p || !validId(p.id) || g.dots.slots.has(p.id) || ![p.x,p.y,p.d].every(Number.isFinite) ||
           p.x<0 || p.x>v.width || p.y<0 || p.y>v.height || p.d<minDepth || !Number.isFinite(Math.fround(p.d)) ||
           (v.version<3 && p.d>v.depthSpan) || !positive(p.r)) throw Error('Invalid or duplicate node.');
-      if(p.sculpt!==undefined && (v.version!==5 || !Number.isFinite(Math.fround(p.sculpt)) ||
+      if(p.sculpt!==undefined && (v.version<5 || !Number.isFinite(Math.fround(p.sculpt)) ||
           !Number.isFinite(Math.fround(p.d+p.sculpt)))) throw Error('Invalid sculpt depth.');
       if(v.version===1) g.put({...p,tone:p.d/g.depthSpan,shape:'sphere',order:0});
       else {

@@ -26,6 +26,7 @@ export class Input {
   private spatialStrength=55;
   private spatialCursor:HTMLElement;
   private finishing=false;
+  private pendingLayerActions=0;
   private pendingChanged:(pending:boolean)=>void;
   private pan?:{x:number;y:number;px:number;py:number};
   private pointer?:{x:number;y:number};
@@ -127,7 +128,7 @@ export class Input {
     const el=this.view.editors.space;el.focus({preventScroll:true});
     this.spatialId=e.pointerId;el.setPointerCapture(e.pointerId);this.showSpatialCursor(e);
     this.spatialPoint.x=e.clientX;this.spatialPoint.y=e.clientY;
-    if(this.spaceHeld) return;
+    if(this.spaceHeld || this.pendingLayerActions || !this.view.layers.active.visible) return;
     this.spatialStroke=new SpatialDepthStroke(this.view.graph,this.queue,this.view.spatialProjection(),
       this.spatialRadius,this.spatialStrength,e.clientX,e.clientY,e.altKey);
     this.inFlight.add(this.spatialStroke);this.view.changed();
@@ -173,8 +174,9 @@ export class Input {
     if(this.lasso.mode && this.brush().lassoMode!==this.lasso.mode) this.lasso.clear();
     const hand=this.spaceHeld || this.brush().tool==='pan';
     const lasso=tool==='lasso' || tool==='shade';
-    this.el.style.cursor=hand ? (this.pan?'grabbing':'grab') : lasso?'crosshair':'none';
-    this.cursor.hidden=hand || lasso || !this.pointer;
+    const paused=!this.view.layers.active.visible;
+    this.el.style.cursor=paused && !hand ? 'not-allowed' : hand ? (this.pan?'grabbing':'grab') : lasso?'crosshair':'none';
+    this.cursor.hidden=paused || hand || lasso || !this.pointer;
     if(this.pointer && !this.cursor.hidden) {
       const r=this.el.getBoundingClientRect(), s=2*this.brush().radius*this.view.scale(r);
       Object.assign(this.cursor.style,{width:s+'px',height:s+'px',left:(this.pointer.x-r.left)+'px',top:(this.pointer.y-r.top)+'px'});
@@ -187,7 +189,8 @@ export class Input {
     const p=this.sample(e), g=this.view.graph;
     if(this.spaceHeld || this.brush().tool==='pan' || e.button===1) {
       this.pan={x:e.clientX,y:e.clientY,px:this.view.panX,py:this.view.panY};
-    } else if(this.brush().tool==='lasso' || this.brush().tool==='shade') {
+    } else if(this.pendingLayerActions || !this.view.layers.active.visible) {return;}
+    else if(this.brush().tool==='lasso' || this.brush().tool==='shade') {
       e.preventDefault();
       if(!this.lasso.mode) this.dismissPalette();
       this.lassoTool=this.brush().tool;
@@ -254,13 +257,21 @@ export class Input {
     this.setSpaceHeld(false);this.release();this.reportPending();this.view.changed();
   };
   cancel=()=>{
-    this.queue.clear();
+    this.queue.clear();this.pendingLayerActions=0;
     for(const stroke of this.inFlight) stroke.cancel();
     this.inFlight.clear();this.stroke=undefined;this.releaseSpatial();
     for(const shift of this.shifts) shift.cancel();
     this.shifts.clear();this.shift=undefined;
     this.cancelPointer();
   };
+  changeLayer(action:()=>void) {
+    if(this.stroke || this.spatialStroke || this.shift || this.id!==null) return;
+    this.dismissPalette();this.lasso.clear();this.pendingLayerActions++;
+    this.queue.submit(this,()=>{
+      try {action();} finally {this.pendingLayerActions--;this.refresh();}
+    });
+    this.view.request();
+  }
   afterStroke(action:()=>void) {
     if(!this.stroke && !this.shift && !this.spatialStroke) this.queue.submit(this,action);
   }

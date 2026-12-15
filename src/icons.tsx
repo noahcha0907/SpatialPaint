@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 
 const shapes:Record<string,ReactNode>={
+  capture:<><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 7v10M7 12h10"/></>,
+  eye:<><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.4"/></>,
+  eyeOff:<><path d="m3 3 18 18M9 6.4c5-1.6 10 2.5 13 5.6l-3 3M5.5 8.5 2 12s4 6 10 6c1.5 0 3-.4 4.4-1"/></>,
   gallery:<><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h9m0-3h9"/></>,
   previous:<path d="m15 5-7 7 7 7"/>,
   next:<path d="m9 5 7 7-7 7"/>,

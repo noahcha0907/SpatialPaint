@@ -11,9 +11,10 @@ class GalleryArtwork {
   constructor(item:GalleryEntry) {
     this.framing=new TurntableFraming(item.bounds);
     const count=item.batches.reduce((total,b)=>total+b.data.length/b.stride,0);
-    for(const {kind,data,stride} of item.batches) {
+    for(const {kind,data,stride,frame} of item.batches) {
       const buffer=new InstancedInterleavedBuffer(data,stride);
       const mesh=solidMesh(kind,buffer,{mode:{value:1}},count>=10000);
+      if(frame) {mesh.matrix.fromArray(frame);mesh.matrixAutoUpdate=false;}
       mesh.geometry.instanceCount=data.length/stride;
       this.meshes.push(mesh);this.scene.add(mesh);
     }

@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-import { bedWidth, bedDepth, unitsPerMm } from './plate.ts';
+import { bedWidth, bedDepth, bedSurfaceColor, unitsPerMm } from './plate.ts';
 
 export function buildPlate() {
   const bed=new T.Group();
@@ -12,7 +12,7 @@ export function buildPlate() {
   outline.closePath();
   const sheet=new T.ExtrudeGeometry(outline,{depth:2.2,bevelEnabled:false});
   sheet.translate(0,0,-2.2); sheet.rotateX(-Math.PI/2);
-  bed.add(new T.Mesh(sheet,[new T.MeshBasicMaterial({color:0x383d42}),new T.MeshBasicMaterial({color:0x25292c})]));
+  bed.add(new T.Mesh(sheet,[new T.MeshBasicMaterial({color:bedSurfaceColor}),new T.MeshBasicMaterial({color:0x25292c})]));
   const fine:number[]=[], major:number[]=[], boundary:number[]=[];
   function line(buf:number[],x:number,y:number,x2:number,y2:number) {
     buf.push(x,0.08,-y,x2,0.08,-y2);

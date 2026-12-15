@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Graph } from './graph.ts';
+import { bedSurfaceColor } from './plate.ts';
 import { defaultBrush, type Brush, type Tool } from './brush.ts';
 import { knotStudy } from './study.ts';
 import { StudioRenderer, defaultBackgrounds, readBackgrounds, type Backgrounds } from './renderer.ts';
@@ -11,6 +12,7 @@ import { loadPhoto, minPhotoScale, maxPhotoScale, type LoadedPhoto } from './ref
 import type { SpatialTool } from './spatial-depth.ts';
 import { BackgroundPicker } from './background-picker.tsx';
 import { Gallery } from './gallery.tsx';
+import { GlassToolbar, LiquidToolRail } from './components/ui/liquid-glass-toolbar.tsx';
 import { ReferenceTransform } from './reference-transform.tsx';
 import { Icon } from './icons.tsx';
 import { SettingInfo, Slider, type SliderSpec } from './slider.tsx';
@@ -82,14 +84,14 @@ function TurntablePanel({view,onExit}:{view:StudioRenderer;onExit:()=>void}) {
     view.turntable?.setHand(pan);setHand(pan);surface.current?.focus({preventScroll:true});
   }
   return <section className="turntable-panel" aria-label="3D preview">
-    <div className="editor-bar"><span className="editor-title"><Icon name="cube"/>3D preview</span><span className="grow"/>
-      <Button icon="close" label="Exit preview" text="Exit preview" onClick={onExit}/></div>
+    <GlassToolbar className="editor-bar"><span className="editor-title"><Icon name="cube"/>3D preview</span><span className="grow"/>
+      <Button icon="close" label="Exit preview" text="Exit preview" onClick={onExit}/></GlassToolbar>
     <div className="spatial-body">
       <div className="viewport space" ref={surface} tabIndex={0} aria-label="Turntable viewport"/>
-      <nav className="spatial-tools" aria-label="Preview navigation">
+      <LiquidToolRail className="spatial-tools" label="Preview navigation" activeIndex={hand?1:0}>
         <Button icon="orbit" label="Rotate preview" pressed={!hand} onClick={()=>navigate(false)}/>
         <Button icon="pan" label="Pan preview" pressed={hand} onClick={()=>navigate(true)}/>
-      </nav>
+      </LiquidToolRail>
     </div>
   </section>;
 }
@@ -301,35 +303,34 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
     </div>;
   }
   const menuAction=(icon:string,title:string,action:()=>void,hint='')=><button onClick={action}><Icon name={icon}/><span>{title}</span><kbd>{hint}</kbd></button>;
-  return <div className={'studio'+(showTurntable || galleryOpen?' showing-turntable':'')}>
-    <header className="topbar">
-      <div className="menu-anchor" data-menu><button className="file-button" aria-expanded={menu==='file'} onClick={()=>setMenu(menu==='file'?null:'file')}>File <Icon name="chevron" size={12}/></button>
-        {menu==='file' && <div className="popup file-menu">
-          {menuAction('file','New painting',()=>{if(canReplace()) replace(new Graph());})}
-          {menuAction('open','Open painting…',()=>{setMenu(null);picker.current?.click();},'⌘/Ctrl O')}
-          {menuAction('save','Save painting…',save,'⌘/Ctrl S')}
-          {menuAction('paper','Place reference image…',choosePhoto)}
-          <hr/>{menuAction('depth','Open knot study',()=>{if(canReplace()) replace(knotStudy());})}
-        </div>}
+  return <div className={'studio'+(showTurntable || galleryOpen?' showing-turntable':'')}
+    style={{'--split':split+'%','--space-backdrop':backgrounds.space,'--glass-surface':bedSurfaceColor} as React.CSSProperties}>
+    <GlassToolbar as="header" className="topbar">
+      <div className="document-bar">
+        <div className="menu-anchor" data-menu><button className="file-button" aria-expanded={menu==='file'} onClick={()=>setMenu(menu==='file'?null:'file')}>File <Icon name="chevron" size={12}/></button>
+          {menu==='file' && <div className="popup file-menu">
+            {menuAction('file','New painting',()=>{if(canReplace()) replace(new Graph());})}
+            {menuAction('open','Open painting…',()=>{setMenu(null);picker.current?.click();},'⌘/Ctrl O')}
+            {menuAction('save','Save painting…',save,'⌘/Ctrl S')}
+            {menuAction('paper','Place reference image…',choosePhoto)}
+            <hr/>{menuAction('depth','Open knot study',()=>{if(canReplace()) replace(knotStudy());})}
+          </div>}
+        </div>
+        <button ref={galleryButton} type="button" title="Gallery" aria-label="Gallery"
+          onClick={()=>input.current?.afterStroke(()=>{setMenu(null);setGalleryOpen(true);})}><Icon name="gallery"/><span>Gallery</span></button>
+        <i className="line"/><Button icon="undo" label="Undo" disabled={!g.canUndo && !finishing} onClick={()=>history(false)}/><Button icon="redo" label="Redo" disabled={!g.canRedo} onClick={()=>history(true)}/>
+        <input className="doc-name" aria-label="Painting name" maxLength={100} value={name} onChange={e=>{setName(e.target.value);}}
+          onBlur={()=>{const n=name.trim()||'Untitled';setName(n);if(g.name!==n){g.name=n;g.revision=crypto.randomUUID();commit();}}}
+          onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur();}}/>
+        <div className="file-actions">
+          <Button icon="printer" label="Toggle print preview" text="Print preview" pressed={preview} onClick={togglePrint}/><i className="line"/>
+          <Button icon="save" label="Save painting" text="Save" onClick={save}/>
+        </div>
+        <input hidden ref={picker} type="file" accept=".chacad,.json,application/json" onChange={e=>{void open(e.target.files?.[0]);e.target.value='';}}/>
+        <input hidden ref={photoPicker} aria-label="Reference image file" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={e=>{void placePhoto(e.target.files?.[0]);e.target.value='';}}/>
       </div>
-      <button ref={galleryButton} type="button" title="Gallery" aria-label="Gallery"
-        onClick={()=>input.current?.afterStroke(()=>{setMenu(null);setGalleryOpen(true);})}><Icon name="gallery"/><span>Gallery</span></button>
-      <i className="line"/><Button icon="undo" label="Undo" disabled={!g.canUndo && !finishing} onClick={()=>history(false)}/><Button icon="redo" label="Redo" disabled={!g.canRedo} onClick={()=>history(true)}/>
-      <input className="doc-name" aria-label="Painting name" maxLength={100} value={name} onChange={e=>{setName(e.target.value);}}
-        onBlur={()=>{const n=name.trim()||'Untitled';setName(n);if(g.name!==n){g.name=n;g.revision=crypto.randomUUID();commit();}}}
-        onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur();}}/>
-      <div className="file-actions">
-        <Button icon="printer" label="Toggle print preview" text="Print preview" pressed={preview} onClick={togglePrint}/><i className="line"/>
-        <Button icon="save" label="Save painting" text="Save" onClick={save}/>
-      </div>
-      <input hidden ref={picker} type="file" accept=".chacad,.json,application/json" onChange={e=>{void open(e.target.files?.[0]);e.target.value='';}}/>
-      <input hidden ref={photoPicker} aria-label="Reference image file" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={e=>{void placePhoto(e.target.files?.[0]);e.target.value='';}}/>
-    </header>
-    <div className="mobile-tabs">{(['front','space','print'] as Surface[]).map((v,i)=><button key={v} aria-pressed={mobile===v} onClick={()=>switchMobile(v)}>{['Painting','Spatial','Print'][i]}</button>)}</div>
-    <main ref={shell} className={'workspace mobile-'+mobile+(preview?' with-print':'')} style={{'--split':split+'%','--vertical':vertical+'%'} as React.CSSProperties}>
-      <canvas className="engine" ref={canvas} aria-hidden="true"/>
-      <section className="editor paint-editor">
-        <div className="editor-bar"><span className="editor-title"><Icon name="paper"/>Painting</span><i className="line"/>
+      <div className={'view-actions mobile-'+mobile}>
+        <div className="toolbar-group paint-controls" role="group" aria-label="Painting controls">
           <div className="menu-anchor brush-menu" data-menu><button title="Brush settings" aria-label="Brush settings" disabled={!hasSettings} aria-expanded={menu==='brush'} onClick={()=>setMenu(menu==='brush'?null:'brush')}><Icon name={brush.tool}/>{active.name}{hasSettings && <Icon name="chevron" size={12}/>}</button>
           {menu==='brush' && hasSettings && <div className="popup settings">
             {(brush.tool==='spray' || brush.tool==='lasso') && brushSlider('value')}
@@ -371,8 +372,21 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
           </div>
           <span className="zoom">{zoom}%</span><Button icon="fit" label="Fit painting" onClick={()=>{const v=renderer.current;if(v){v.zoom=1;v.panX=0;v.panY=0;v.request();setZoom(100);input.current?.refresh();}}}/>
         </div>
+        <div className="toolbar-group space-controls" role="group" aria-label="Spatial view controls">{backgroundControl('space')}
+          <Button icon="play" label="Turntable preview" text="Preview" onClick={enterTurntable}/>
+          <Button icon="platform" label="Show build platform" pressed={showPlatform} onClick={()=>{
+            setShowPlatform(!showPlatform);
+            try {localStorage.setItem(platformKey,String(!showPlatform));} catch { /* The toggle still works for this session. */ }
+          }}/>
+          <Button icon="reset" label="Reset to painting view" text="Front" onClick={()=>renderer.current?.matchPainting()}/><Button icon="cube" label="3D overview" onClick={()=>renderer.current?.resetOrbit()}/></div>
+      </div>
+    </GlassToolbar>
+    <GlassToolbar className="mobile-tabs">{(['front','space','print'] as Surface[]).map((v,i)=><button key={v} aria-pressed={mobile===v} onClick={()=>switchMobile(v)}>{['Painting','Spatial','Print'][i]}</button>)}</GlassToolbar>
+    <main ref={shell} className={'workspace mobile-'+mobile+(preview?' with-print':'')} style={{'--vertical':vertical+'%'} as React.CSSProperties}>
+      <canvas className="engine" ref={canvas} aria-hidden="true"/>
+      <section className="editor paint-editor">
         <div className="paint-body">
-          <nav className="rail" aria-label="Painting tools">{tools.map(t=><Button key={t.id} icon={t.id} label={t.name+' ('+t.key+')'} pressed={brush.tool===t.id} onClick={()=>setBrush(b=>({...b,tool:t.id}))}/>)}</nav>
+          <LiquidToolRail className="rail" label="Painting tools" activeIndex={tools.findIndex(t=>t.id===brush.tool)}>{tools.map(t=><Button key={t.id} icon={t.id} label={t.name+' ('+t.key+')'} pressed={brush.tool===t.id} onClick={()=>setBrush(b=>({...b,tool:t.id}))}/>)}</LiquidToolRail>
           <div className="paint-surface" onDragOver={e=>{if(e.dataTransfer.types.includes('Files')) e.preventDefault();}}
             onDrop={e=>{e.preventDefault();if(renderer.current) void placePhoto(e.dataTransfer.files[0],canvasPoint(e.clientX,e.clientY));}}>
           <div ref={front} className="viewport front" tabIndex={0} aria-label="Painting canvas">
@@ -387,19 +401,13 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
       </section>
       {separator('x')}
       <div className="secondary">
-        <section className="editor space-editor"><div className="editor-bar"><span className="editor-title"><Icon name="cube"/>Spatial view</span><span className="grow"/>{backgroundControl('space')}
-          <Button icon="play" label="Turntable preview" text="Preview" onClick={enterTurntable}/>
-          <Button icon="platform" label="Show build platform" pressed={showPlatform} onClick={()=>{
-            setShowPlatform(!showPlatform);
-            try {localStorage.setItem(platformKey,String(!showPlatform));} catch { /* The toggle still works for this session. */ }
-          }}/>
-          <Button icon="reset" label="Reset to painting view" text="Front" onClick={()=>renderer.current?.matchPainting()}/><Button icon="cube" label="3D overview" onClick={()=>renderer.current?.resetOrbit()}/></div>
+        <section className="editor space-editor">
           <div className="spatial-body">
             <div ref={space} tabIndex={0} className={'viewport space '+spatialTool} aria-label="Orbit spatial view">
               <div ref={spatialCursor} className="cursor spatial-cursor" hidden/>
               <span className="view-hint">{spatialTool==='sculpt'?'Drag to push · Option / Alt to pull · Space to orbit':spatialTool==='hand'?'Drag to pan':'Drag to orbit'}</span>
             </div>
-            <nav className="spatial-tools" aria-label="Spatial tools">
+            <LiquidToolRail className="spatial-tools" label="Spatial tools" activeIndex={spatialTool==='orbit'?0:spatialTool==='hand'?1:2}>
               {([['orbit','orbit','Orbit'],['hand','pan','Pan spatial view'],['sculpt','sculpt','Depth brush']] as const).map(([tool,icon,label])=>
                 <Button key={tool} icon={icon} label={label} pressed={spatialTool===tool} onClick={()=>{setSpatialTool(tool);setMenu(null);space.current?.focus({preventScroll:true});}}/>)}
               {spatialTool==='sculpt' && <div className="menu-anchor" data-menu>
@@ -409,16 +417,16 @@ function App({graph,photo,initialFile,initialError}:{graph:{current:Graph};photo
                   <Slider label="Strength" help="Sets how far a pass pushes particles in depth. Hold Option or Alt to pull them forward." value={spatialStrength} min={1} max={100} step={0.1} unit="%" set={setSpatialStrength}/>
                 </div>}
               </div>}
-            </nav>
+            </LiquidToolRail>
           </div></section>
         {preview && separator('y')}
-        <section className="editor print-editor"><div className="editor-bar"><span className="editor-title"><Icon name="printer"/>Print preview</span><span className="grow"/><span className="estimate" ref={previewStatus}>Live estimate</span>
+        <section className="editor print-editor"><GlassToolbar className="editor-bar"><span className="editor-title"><Icon name="printer"/>Print preview</span><span className="grow"/><span className="estimate" ref={previewStatus}>Live estimate</span>
           <div className="menu-anchor profile" data-menu><Button icon="settings" label="Printer profile" pressed={menu==='profile'} onClick={()=>setMenu(menu==='profile'?null:'profile')}/>
           {menu==='profile' && <div className="popup profile-form"><strong>{printerDefaults.printer}</strong>
             {([['nozzleDiameterMm','Nozzle (mm)'],['filament','Filament'],['slicerPreset','Slicer preset'],['supports','Supports'],['infill','Infill'],['brim','Brim'],['jobTransfer','Job transfer']] as const).map(([key,label])=><label key={key}>{label}<input value={profile[key]} placeholder="Unconfirmed" onChange={e=>{
               const next={...profile,[key]:e.target.value};setProfile(next);try {localStorage.setItem(profileKey,JSON.stringify(next));} catch {setError('Printer settings are available for this session only.');}
             }}/></label>)}<small>Profile notes · coverage estimate only</small></div>}</div>
-          <Button icon="close" label="Close print preview" onClick={togglePrint}/></div>
+          <Button icon="close" label="Close print preview" onClick={togglePrint}/></GlassToolbar>
           <div ref={print} className="viewport print" aria-label="Projected black material coverage"/></section>
       </div>
       {showTurntable && renderer.current && <TurntablePanel view={renderer.current} onExit={exitTurntable}/>}

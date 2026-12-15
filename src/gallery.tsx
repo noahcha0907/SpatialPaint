@@ -5,6 +5,7 @@ import { galleryExamples, loadGalleryExample } from './gallery-examples.ts';
 import { GalleryRenderer } from './gallery-renderer.ts';
 import { BackgroundPicker } from './background-picker.tsx';
 import { Icon } from './icons.tsx';
+import { GlassToolbar, LiquidToolRail } from './components/ui/liquid-glass-toolbar.tsx';
 import { openPainting } from './painting-file.ts';
 import { defaultBackgrounds, readBackgrounds, type StudioRenderer } from './renderer.ts';
 
@@ -148,7 +149,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
   return <section className="turntable-panel gallery-panel" ref={host} aria-label="Painting gallery"
     onDragOver={e=>{if(e.dataTransfer.types.includes('Files')) e.preventDefault();}}
     onDrop={e=>{e.preventDefault();add(Array.from(e.dataTransfer.files));}}>
-    <div className="editor-bar gallery-bar">
+    <GlassToolbar className="editor-bar gallery-bar">
       {current ? <>
         <button type="button" onClick={()=>select(null)} aria-label="Back to gallery" title="Back to gallery">
           <Icon name="previous"/><span>Back<span className="gallery-back-destination"> to gallery</span></span>
@@ -176,15 +177,15 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
       <button type="button" aria-label="Return to editor" title="Return to editor" onClick={onExit}><Icon name="close"/></button>
       <input type="file" ref={picker} hidden multiple accept=".chacad" aria-label="Gallery files"
         onChange={e=>{add(Array.from(e.target.files??[]));e.target.value='';}}/>
-    </div>
+    </GlassToolbar>
     {(loading || loadingExamples || sessionOnly) && <div className="gallery-status" role="status">{loading || (loadingExamples?'Opening examples…':'Browser storage is limited. Some paintings are available for this session only.')}</div>}
     {error && <div className="gallery-error" role="alert"><span>{error}</span><button type="button" aria-label="Dismiss gallery error" onClick={()=>setError('')}><Icon name="close"/></button></div>}
     {current ? <div className="spatial-body">
       <div ref={detail} className="viewport space" tabIndex={0} data-painting={current.id} aria-label="Gallery turntable viewport"/>
-      <nav className="spatial-tools" aria-label="Preview navigation">
+      <LiquidToolRail className="spatial-tools" label="Preview navigation" activeIndex={hand?1:0}>
         <button type="button" title="Rotate preview" aria-label="Rotate preview" aria-pressed={!hand} onClick={()=>setHand(false)}><Icon name="orbit"/></button>
         <button type="button" title="Pan preview" aria-label="Pan preview" aria-pressed={hand} onClick={()=>setHand(true)}><Icon name="pan"/></button>
-      </nav>
+      </LiquidToolRail>
     </div> : <div className="gallery-grid" ref={grid} style={{
       color:captionColor(background),
       gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,

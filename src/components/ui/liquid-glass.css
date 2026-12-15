@@ -1,0 +1,58 @@
+/* Waterline glass over the same charcoal surface as the build plate. */
+:root {
+  --glass-ink:#f6f8fa;
+  --glass-muted:#d2d7da;
+  --glass-line:rgb(213 217 212 / 24%);
+  --glass-rim:inset 0 1px 1px #ffffff44,inset 0 0 0 1px #d5d9d425,inset 0 -1px 2px #00000047;
+  --glass-shadow:0 9px 20px -6px #111b2566,0 3px 6px -3px #11182070;
+  --lens-surface:linear-gradient(155deg,#58636a,#474f56 65%,#525a63) padding-box,
+    conic-gradient(from 26deg,#a79eac,#9295a8,#a5b4c4,#9db9ba,#b9afa4,#a79eac) border-box;
+  --lens-rim:inset 1px 1px 4px #b1c8cf32,inset -1px -1px 3px #c5b9d32b,0 2px 4px #14191e50;
+}
+.glass-shell {isolation:isolate;border-radius:999px;color:var(--glass-muted);color-scheme:dark}
+.glass-shell::before {
+  content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+  background:var(--glass-surface);box-shadow:var(--glass-rim),var(--glass-shadow);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
+.liquid-sheen {
+  position:absolute;inset:0;z-index:-1;overflow:hidden;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(ellipse 82px 52px at var(--shine-x,-100px) var(--shine-y,-100px),#ffffff12,transparent);
+  opacity:0;transition:opacity .18s;
+}
+.glass-shell:hover>.liquid-sheen,.glass-shell:active>.liquid-sheen {opacity:1}
+.liquid-sheen>i {
+  position:absolute;width:92px;height:92px;border-radius:50%;opacity:0;
+  background:radial-gradient(circle,transparent 48%,#9acbdc66 61%,transparent 68%);
+}
+.studio :is(.glass-shell,.popup,.reference-actions) button {border-radius:999px}
+.studio :is(.glass-shell,.popup,.reference-actions) button:enabled:hover {background-color:#ffffff16;color:var(--glass-ink)}
+.studio :is(.glass-shell,.popup,.reference-actions) button:is([aria-pressed=true],[aria-expanded=true]) {
+  color:var(--glass-ink);background:var(--lens-surface);box-shadow:var(--lens-rim);border-color:transparent;
+}
+.glass-shell button:disabled {color:#91999f}
+.glass-shell button>svg {flex-shrink:0;transition:transform .21s cubic-bezier(.2,.8,.3,1.4)}
+.glass-shell button:enabled:active>svg {transform:scale(.9)}
+.glass-shell :is(button,input,select):focus-visible,.popup [role=slider]:focus-visible {outline:2px solid #a7d3ec;outline-offset:-2px}
+
+.liquid-rail {
+  --tool-size:36px;--tool-gap:3px;--tool-inset:4px;
+  display:flex;flex-direction:column;align-items:center;gap:var(--tool-gap);padding:var(--tool-inset);
+}
+.liquid-rail>button,.liquid-rail>.menu-anchor>button {
+  display:flex;align-items:center;justify-content:center;width:var(--tool-size);min-width:0;height:var(--tool-size);padding:0;
+}
+.waterline-surface {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;border-radius:inherit}
+.waterline-surface:not([data-ready]),.waterline-surface[data-ready]+.liquid-lens {visibility:hidden}
+.liquid-lens {
+  position:absolute;z-index:-1;pointer-events:none;top:var(--tool-inset);left:var(--tool-inset);
+  width:var(--tool-size);height:var(--tool-size);border-radius:50%;border:1.5px solid transparent;
+  background:var(--lens-surface);box-shadow:var(--lens-rim);
+  transform:translateY(calc(var(--active-slot) * (var(--tool-size) + var(--tool-gap))));
+  transition:transform .32s cubic-bezier(.22,1.18,.4,1);
+}
+.studio .liquid-rail>button[aria-pressed=true] {background:transparent;box-shadow:none;color:var(--glass-ink)}
+@media (prefers-reduced-motion:reduce) {
+  .liquid-lens,.glass-shell button>svg {transition:none}
+  .liquid-sheen {display:none}
+}

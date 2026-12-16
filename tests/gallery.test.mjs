@@ -9,11 +9,11 @@ import { openPainting } from '../src/painting-file.ts';
 import { TurntableFraming } from '../src/turntable.ts';
 
 test('the default gallery ships both spatial paintings in order without embedded reference photos',async()=>{
-  assert.deepEqual(galleryExamples.map(example=>example.name),['Face 1','Skull 1']);
+  assert.deepEqual(galleryExamples.map(example=>example.name),['Example 1','Example 2']);
   for(const example of galleryExamples) {
     const file=new Blob([await readFile(new URL(example.url))]);
     const {graph,settings}=await openPainting(file);
-    assert.equal(graph.name,example.name);
+    assert.equal(graph.name,example.id==='face-1'?'Face 1':'Skull 1');
     assert.ok(graph.dots.count && graph.links.size && graph.sculptedCount);
     assert.equal(settings.reference,undefined);
   }
@@ -48,4 +48,48 @@ test('the full turn fits the viewport for a deep painting and for an empty paint
       }
     }
   }
+});
+
+test('gallery swatches reflect original particle bands and skip empty bands',async()=>{
+  const {availableBands}=await import('../src/gallery-look.ts');
+  const g=new Graph();
+  const a=g.add(20,20,10,4,'sphere',.19),b=g.add(60,20,90,4,'cube',1);
+  g.connect(a,b,2);g.add(30,20,40,4,'star',.20);
+  const entry={...galleryModel(g,'Study.chacad','#000000'),id:1};
+  assert.deepEqual(availableBands(entry),[0,1,4]);
+});
+
+test('session-only gallery looks keep separate bands, custom code and mapping per painting',async()=>{
+  const {saveLook,readLook,plainBand}=await import('../src/gallery-look.ts');
+  const look=readLook(-120);
+  look[2]={...plainBand(),color:'#2badc4',space:'particle',code:'void main(){}',effect:'custom',
+    lighting:false,finish:'glass',opacity:27,ambient:109,specular:167,diffuse:55,gloss:84,farColor:75};
+  saveLook(-120,look);
+  assert.deepEqual(readLook(-120),look);
+  assert.deepEqual(readLook(-121)[2],plainBand());
+  saveLook(-120,null);assert.deepEqual(readLook(-120)[2],plainBand());
+});
+
+test('older gallery looks keep their matte appearance and invalid material levels fall back or clamp',async()=>{
+  const {saveLook,readLook,plainBand}=await import('../src/gallery-look.ts');
+  saveLook(-122,[{color:'#030303',effect:'owl'},{ambient:'bad',opacity:-20,specular:300,finish:'bad'}]);
+  const look=readLook(-122);
+  assert.deepEqual(look[0],{...plainBand(),color:'#030303',effect:'owl'});
+  assert.deepEqual(look[1],{...plainBand(),opacity:0,specular:200});
+  saveLook(-122,null);
+});
+
+test('gallery color depth uses world-space particle centers, including sculpt and captured layers',async()=>{
+  const {particleDepthRange}=await import('../src/gallery-look.ts');
+  const {Matrix4}=await import('three');
+  const g=new Graph();g.add(60,40,90,200,'sphere',.5);
+  const model=galleryModel(g,'Depth.chacad','#000000');
+  const batch=model.batches[0];
+  assert.equal(particleDepthRange(model).inverseSpan,0);
+  assert.equal(particleDepthRange({batches:[]}).inverseSpan,0);
+  const frame=new Matrix4().makeRotationY(Math.PI/2).setPosition(2,3,70).toArray();
+  const layered={batches:[batch,{...batch,frame}]};
+  const {near,inverseSpan}=particleDepthRange(layered);
+  assert.ok(Math.abs(near+10)<1e-6);
+  assert.ok(Math.abs(inverseSpan-.01)<1e-6);
 });

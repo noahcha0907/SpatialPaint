@@ -23,8 +23,8 @@ export function SettingInfo({label,help}:{label:string;help:string}) {
 }
 
 export type SliderSpec={label:string;help:string;min:number;max:number;step:number;unit?:string;gray?:boolean};
-export function Slider({label,help,value,min,max,step,unit='',gray=false,inline,accessibleName=label,set}:
-  SliderSpec & {value:number;set:(value:number)=>void;inline?:string;accessibleName?:string}) {
+export function Slider({label,help,value,min,max,step,unit='',gray=false,inline,accessibleName=label,set,mixed=false}:
+  SliderSpec & {value:number;set:(value:number)=>void;inline?:string;accessibleName?:string;mixed?:boolean}) {
   const id=useId(),drag=useRef<{id:number;y:number;tick:number}|null>(null);
   const lastTick=Math.round((max-min)/step);
   const clampTick=(n:number)=>Math.max(0,Math.min(lastTick,n));
@@ -32,6 +32,7 @@ export function Slider({label,help,value,min,max,step,unit='',gray=false,inline,
   const digits=(String(step).split('.')[1]??'').length;
   const at=(n:number)=>Number((min+n*step).toFixed(digits));
   const shown=at(tick);
+  const valueText=mixed?'Mixed':shown+unit;
   function keys(e:KeyboardEvent) {
     let next:number;
     switch(e.key) {
@@ -59,17 +60,17 @@ export function Slider({label,help,value,min,max,step,unit='',gray=false,inline,
     <label htmlFor={id} className="slider-label">{inline==='' && gray
       ? <i className="value-swatch" style={{backgroundColor:'hsl(0 0% '+shown+'%)'}} title={accessibleName}/>
       : inline??label}</label>
-    <input id={id} className="slider-track" type="range" aria-label={accessibleName} aria-valuetext={shown+unit}
+    <input id={id} className="slider-track" type="range" aria-label={accessibleName} aria-valuetext={valueText}
       min={min} max={max} step={step} value={shown} onKeyDown={keys} onChange={e=>set(e.target.valueAsNumber)}/>
     <button className="slider-number" type="button" role="spinbutton" aria-label={accessibleName+' number'}
-      aria-valuemin={min} aria-valuemax={max} aria-valuenow={shown} aria-valuetext={shown+unit}
+      aria-valuemin={min} aria-valuemax={max} aria-valuenow={shown} aria-valuetext={valueText}
       title="Drag up or down, or use arrow keys" onKeyDown={keys}
       onPointerDown={e=>{
         if(!e.isPrimary || e.button!==0) return;
         e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
         drag.current={id:e.pointerId,y:e.clientY,tick};
       }} onPointerMove={scrub} onPointerUp={scrub}
-      onLostPointerCapture={e=>{if(drag.current?.id===e.pointerId) drag.current=null;}}>{shown}{unit}</button>
+      onLostPointerCapture={e=>{if(drag.current?.id===e.pointerId) drag.current=null;}}>{valueText}</button>
     <SettingInfo label={accessibleName} help={help}/>
   </div>;
 }

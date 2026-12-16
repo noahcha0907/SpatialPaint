@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Color } from 'three';
 import { addGalleryModel, galleryModel, readGallery, removeGalleryModel, type GalleryEntry, type GalleryItem } from './gallery-collection.ts';
 import { galleryExamples, loadGalleryExample } from './gallery-examples.ts';
+import { GalleryLab } from './gallery-lab.tsx';
+import { exampleHidden, hideExample, readBackdrop, saveBackdrop, saveLook, type Backdrop } from './gallery-look.ts';
 import { GalleryRenderer } from './gallery-renderer.ts';
 import { BackgroundPicker } from './background-picker.tsx';
 import { Icon } from './icons.tsx';
@@ -13,6 +15,7 @@ import { defaultBackgrounds, readBackgrounds, type StudioRenderer } from './rend
 function columnsFor(n:number,width:number,height:number) {
   let best=1,size=0;
   for(let cols=1;cols<=n;cols++) {
+    if(n===6 && n%cols!==0) continue;
     const rows=Math.ceil(n/cols),side=Math.min(width/cols,height/rows);
     if(side>size || (side===size && cols*rows<best*Math.ceil(n/best))) {size=side;best=cols;}
   }
@@ -32,6 +35,8 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
   const [cols,setCols]=useState(1),[hand,setHand]=useState(false),[loading,setLoading]=useState('Opening gallery…');
   const [loadingExamples,setLoadingExamples]=useState(true);
   const [error,setError]=useState(''),[sessionOnly,setSessionOnly]=useState(false);
+  const [backdrop,setBackdrop]=useState(readBackdrop);
+  const gridScroll=useRef(0);
   const [colorOpen,setColorOpen]=useState(false);
   const colorMenu=useRef<HTMLDivElement>(null),colorButton=useRef<HTMLButtonElement>(null);
   const host=useRef<HTMLElement>(null),grid=useRef<HTMLDivElement>(null),picker=useRef<HTMLInputElement>(null);
@@ -49,6 +54,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     async function openExamples() {
       const missing:string[]=[];
       for(const example of galleryExamples) {
+        if(exampleHidden(example.id)) continue;
         try {
           const entry=await loadGalleryExample(example,job.signal);
           if(!job.signal.aborted) setExamples(list=>[...list,entry]);
@@ -66,7 +72,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     const engine=new GalleryRenderer(view);display.current=engine;
     return ()=>{display.current=null;engine.dispose();};
   },[view]);
-  useLayoutEffect(()=>{display.current?.setBackground(background);},[view,background]);
+  useLayoutEffect(()=>{display.current?.setBackground(background,backdrop);},[view,background,backdrop]);
   useEffect(()=>{
     if(!colorOpen) return;
     const outside=(e:PointerEvent)=>{if(!colorMenu.current?.contains(e.target as Node)) setColorOpen(false);};
@@ -85,13 +91,15 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     if(current) {detail.current?.focus({preventScroll:true});lastSelected.current=current.id;}
     else {
       const tile=host.current?.querySelector<HTMLButtonElement>(`button[data-entry="${lastSelected.current}"]`);
+      if(grid.current) grid.current.scrollTop=gridScroll.current;
       (tile??addButton.current)?.focus({preventScroll:true});
+      tile?.scrollIntoView({block:'nearest'});
     }
   },[selected]);
   useLayoutEffect(()=>{
     const el=grid.current;
     if(!el) return;
-    const fit=()=>{setCols(columnsFor(items.length,el.clientWidth,el.clientHeight));view.request();};
+    const fit=()=>{setCols(columnsFor(Math.min(6,items.length),el.clientWidth,el.clientHeight));view.request();};
     fit();
     const observer=new ResizeObserver(fit);observer.observe(el);
     return ()=>observer.disconnect();
@@ -132,6 +140,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
         if(e.key==='Escape') {e.preventDefault();setColorOpen(false);colorButton.current?.focus();}
         return;
       }
+      if(e.target instanceof HTMLElement && e.target.closest('textarea,input,select,[role=slider]')) return;
       if(e.key==='Escape') {e.preventDefault();if(current) select(null);else onExit();}
       if(current && (e.key==='ArrowLeft' || e.key==='ArrowRight')) {e.preventDefault();step(e.key==='ArrowLeft'?-1:1);}
     };
@@ -139,10 +148,13 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     return ()=>window.removeEventListener('keydown',key);
   });
   async function remove() {
-    if(typeof current?.id!=='number') return;
+    if(!current) return;
     try {
-      await removeGalleryModel(current.id);
+      if(typeof current.id==='number') await removeGalleryModel(current.id);
+      else if(!hideExample(current.id)) setSessionOnly(true);
+      saveLook(current.id,null);
       if(lifetime.current?.signal.aborted) return;
+      setExamples(list=>list.filter(item=>item.id!==current.id));
       setImports(list=>list.filter(item=>item.id!==current.id));select(null);
     } catch {setError('Could not remove this painting from the gallery.');}
   }
@@ -158,7 +170,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
         <button type="button" aria-label="Previous painting" title="Previous painting (←)" disabled={items.length<2} onClick={()=>step(-1)}><Icon name="previous"/></button>
         <span className="gallery-position">{index+1} / {items.length}</span>
         <button type="button" aria-label="Next painting" title="Next painting (→)" disabled={items.length<2} onClick={()=>step(1)}><Icon name="next"/></button>
-        {typeof current.id==='number' && <><span className="line"/><button type="button" aria-label="Remove from gallery" title="Remove from gallery" onClick={remove}><Icon name="remove"/></button></>}
+        <span className="line"/><button type="button" aria-label="Remove from gallery" title="Remove from gallery" onClick={remove}><Icon name="remove"/></button>
       </> : <>
         <span className="editor-title"><Icon name="gallery"/>Gallery</span><span className="line"/>
         <button type="button" ref={addButton} onClick={()=>picker.current?.click()}><Icon name="add"/>Add paintings</button>
@@ -172,7 +184,12 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
           <i style={{background}}/>
         </button>
         {colorOpen && <BackgroundPicker color={background} original={defaultBackgrounds.space}
-          label="Gallery background" onChange={onBackgroundChange}/>}
+          label="Gallery background" onChange={onBackgroundChange}>
+          <label className="lab-row">Backdrop<select aria-label="Background effect" value={backdrop}
+            onChange={e=>{const next=e.target.value as Backdrop;setBackdrop(next);if(!saveBackdrop(next)) setSessionOnly(true);}}>
+            <option value="solid">Solid</option><option value="spotlight">Spotlight</option><option value="grain">Fine grain</option>
+          </select></label>
+        </BackgroundPicker>}
       </div>
       <button type="button" aria-label="Return to editor" title="Return to editor" onClick={onExit}><Icon name="close"/></button>
       <input type="file" ref={picker} hidden multiple accept=".chacad" aria-label="Gallery files"
@@ -181,15 +198,18 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     {(loading || loadingExamples || sessionOnly) && <div className="gallery-status" role="status">{loading || (loadingExamples?'Opening examples…':'Browser storage is limited. Some paintings are available for this session only.')}</div>}
     {error && <div className="gallery-error" role="alert"><span>{error}</span><button type="button" aria-label="Dismiss gallery error" onClick={()=>setError('')}><Icon name="close"/></button></div>}
     {current ? <div className="spatial-body">
-      <div ref={detail} className="viewport space" tabIndex={0} data-painting={current.id} aria-label="Gallery turntable viewport"/>
+      <div ref={detail} className="viewport space" tabIndex={0} data-painting={current.id} aria-label="Gallery turntable viewport"
+        onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();display.current?.setMouse((e.clientX-r.left)/r.width,1-(e.clientY-r.top)/r.height);}}/>
+      <GalleryLab key={current.id} item={current} gl={view.renderer.getContext() as WebGL2RenderingContext}
+        onChange={look=>{if(!saveLook(current.id,look)) setSessionOnly(true);display.current?.setLook(current.id,look);}}/>
       <LiquidToolRail className="spatial-tools" label="Preview navigation" activeIndex={hand?1:0}>
         <button type="button" title="Rotate preview" aria-label="Rotate preview" aria-pressed={!hand} onClick={()=>setHand(false)}><Icon name="orbit"/></button>
         <button type="button" title="Pan preview" aria-label="Pan preview" aria-pressed={hand} onClick={()=>setHand(true)}><Icon name="pan"/></button>
       </LiquidToolRail>
-    </div> : <div className="gallery-grid" ref={grid} style={{
+    </div> : <div className="gallery-grid" ref={grid} onScroll={e=>{gridScroll.current=e.currentTarget.scrollTop;view.request();}} style={{
       color:captionColor(background),
       gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,
-      gridTemplateRows:`repeat(${Math.max(1,Math.ceil(items.length/cols))},minmax(0,1fr))`,
+      gridAutoRows:`${100/Math.max(1,Math.ceil(Math.min(items.length,6)/cols))}%`,
     }}>
       {items.map(item=><button type="button" className="gallery-tile" key={item.id} data-entry={item.id}
         aria-label={'Preview '+item.name} onClick={()=>select(item.id)}>

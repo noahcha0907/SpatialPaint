@@ -3,12 +3,12 @@ import { BrushWorkQueue } from './brush-work.ts';
 import { visitLasso, type Point } from './lasso.ts';
 import { plateDepthLimits } from './plate.ts';
 
-const bandCount=5;
+export const bandCount=5;
 export const bandPercent=100/bandCount;
 export type ShadeGroup={band:number;ids:number[]};
 export type ShadeSelection={groups:ShadeGroup[];x:number;y:number};
 
-function shadeBand(tone:number) {
+export function shadeBand(tone:number) {
   return Math.min(bandCount-1,Math.max(0,Math.floor(tone*bandCount)));
 }
 

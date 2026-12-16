@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react';
+import { useState, type PointerEvent, type ReactNode } from 'react';
 import { Slider } from './slider.tsx';
 
 type HSV={h:number;s:number;v:number};
@@ -16,8 +16,8 @@ function toHex({h,s,v}:HSV) {
   };
   return '#'+channel(5)+channel(3)+channel(1);
 }
-export function BackgroundPicker({color,original,label,onChange}:{
-  color:string;original:string;label:string;onChange:(hex:string)=>void
+export function BackgroundPicker({color,original,label,onChange,children}:{
+  color:string;original:string;label:string;onChange:(hex:string)=>void;children?:ReactNode
 }) {
   const [hsv,setHSV]=useState(()=>fromHex(color));
   function change(next:HSV) {setHSV(next);onChange(toHex(next));}
@@ -40,8 +40,9 @@ export function BackgroundPicker({color,original,label,onChange}:{
       <i className="wheel-value" style={{opacity:1-hsv.v}}/>
       <i className="wheel-handle" style={{left:(50+50*hsv.s*Math.sin(a))+'%',top:(50-50*hsv.s*Math.cos(a))+'%',background:color}}/>
     </div>
-    <Slider label="Brightness" accessibleName={label+' brightness'} help="Brightens or darkens the selected background hue."
+    <Slider label="Brightness" accessibleName={label+' brightness'} help="Brightens or darkens the selected hue."
       min={0} max={100} step={0.1} unit="%" value={hsv.v*100} set={v=>change({...hsv,v:v/100})}/>
+    {children}
     <button type="button" onClick={()=>change(fromHex(original))}>Reset color</button>
   </div>;
 }

@@ -38,7 +38,7 @@ export function solidGeometry(kind:MarkShape|'link',draft=false) {
   return geometry;
 }
 
-export function solidMesh(kind:MarkShape|'link',data:T.InstancedInterleavedBuffer,uniforms:Record<string,T.IUniform>,draft=false) {
+export function solidMesh(kind:MarkShape|'link',data:T.InstancedInterleavedBuffer,uniforms:Record<string,T.IUniform>,draft=false,surfaceFragment?:string) {
   const base=solidGeometry(kind,draft),g=new T.InstancedBufferGeometry();
   g.setAttribute('position',base.getAttribute('position'));
   g.setAttribute('normal',base.getAttribute('normal'));
@@ -67,11 +67,20 @@ export function solidMesh(kind:MarkShape|'link',data:T.InstancedInterleavedBuffe
     attribute float radius,ink;
     ${link?'attribute vec3 finish; attribute float endInk; attribute vec2 spatialDepth;':'attribute float angle;'}
     varying vec3 facing; varying float shade;
+    ${surfaceFragment?'varying vec2 particleUV,paintingUV; varying float artDepth; uniform vec2 depthRange; uniform vec3 artCenter; uniform float artScale;':''}
     void main(){
       vec3 center=vec3(start.xy,-${link?'spatialDepth.x':'start.z'});
       ${transform}
+      ${surfaceFragment?`
+        vec3 spine=${link?'center+delta*(position.y+.5)':'center'};
+        float depth=-(modelMatrix*vec4(spine,1.)).z;
+        artDepth=depthRange.y>0.?clamp((depth-depthRange.x)*depthRange.y,0.,1.):1.;
+        vec3 rest=(modelMatrix*vec4(p,1.)).xyz-artCenter;
+        paintingUV=.5+vec2(rest.x+.15*rest.z,rest.y+.1*rest.z)*artScale;
+        particleUV=.5+vec2(position.x+.15*position.z,position.y+.1*position.z)*${link?'.85':'.43'};
+      `:''}
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-    }`,fragmentShader:`
+    }`,fragmentShader:surfaceFragment??`
     uniform int mode;
     varying vec3 facing; varying float shade;
     void main(){

@@ -14,7 +14,7 @@ const sculptSignature=new TextEncoder().encode('CHACAD03');
 const layerSignature=new TextEncoder().encode('CHACAD04');
 const prefixBytes=20,baseNodeBytes=32,sculptNodeBytes=36,edgeBytes=20;
 const maxBytes=256*1024*1024;
-function checkSize(bytes:number) {
+export function checkSize(bytes:number) {
   if(bytes>maxBytes) throw Error('Painting exceeds the 256 MiB file limit before compression.');
 }
 
@@ -91,6 +91,12 @@ async function inflate(file:Blob) {
   return new Response(file.stream().pipeThrough(new DecompressionStream('gzip')).pipeThrough(limit)).blob();
 }
 
+export async function unpackFile(source:Blob) {
+  checkSize(source.size);
+  const first=new Uint8Array(await source.slice(0,2).arrayBuffer());
+  return first[0]===0x1f && first[1]===0x8b ? inflate(source) : source;
+}
+
 function* readNodes(data:DataView,start:number,count:number,nodeBytes:number):Generator<Dot> {
   for(let i=0;i<count;i++) {
     const o=start+i*nodeBytes;
@@ -154,9 +160,7 @@ async function openLayers(file:Blob,prefix:Uint8Array,signal?:AbortSignal) {
 
 export async function openPainting(source:Blob|StudyFile,signal?:AbortSignal):Promise<{graph:Graph;settings:StudySettings}> {
   if(source instanceof Blob) {
-    checkSize(source.size);
-    const first=new Uint8Array(await source.slice(0,2).arrayBuffer());
-    const file=first[0]===0x1f && first[1]===0x8b ? await inflate(source) : source;
+    const file=await unpackFile(source);
     signal?.throwIfAborted();
     const prefix=new Uint8Array(await file.slice(0,prefixBytes).arrayBuffer());
     if(layerSignature.every((b,i)=>prefix[i]===b)) return openLayers(file,prefix,signal);

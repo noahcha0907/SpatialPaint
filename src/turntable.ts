@@ -4,6 +4,7 @@ import { DrawBounds, type Graph } from './graph.ts';
 
 const up=new Vector3(0,1,0);
 export const radiansPerSecond=2*Math.PI/60;
+export type TurntableView={eye:number[];target:number[];zoom:number;paused:boolean};
 export type ArtworkBounds=Pick<DrawBounds,'minX'|'maxX'|'minY'|'maxY'|'minZ'|'maxZ'>;
 
 // Frame today's geometry, including sculpted depths. The renderer's cached
@@ -57,6 +58,7 @@ export class Turntable {
   private pivot:Vector3;
   readonly framing:TurntableFraming;
   private interacting=false;
+  private paused=false;
   private lastFrame?:number;
   private wheelUntil=0;
   private request:()=>void;
@@ -77,12 +79,20 @@ export class Turntable {
     this.controls.mouseButtons.LEFT=hand?MOUSE.PAN:MOUSE.ROTATE;
     this.controls.touches.ONE=hand?TOUCH.PAN:TOUCH.ROTATE;
   }
+  setPaused(paused:boolean) {this.paused=paused;this.resetClock();}
+  snapshot():TurntableView {
+    return {eye:this.camera.position.toArray(),target:this.controls.target.toArray(),zoom:this.camera.zoom,paused:this.paused};
+  }
+  restore(view:TurntableView) {
+    this.camera.position.fromArray(view.eye);this.controls.target.fromArray(view.target);
+    this.camera.zoom=view.zoom;this.camera.updateProjectionMatrix();this.controls.update();this.setPaused(view.paused);
+  }
   private resetClock=()=>{this.lastFrame=undefined;this.request();};
   private start=()=>{this.interacting=true;this.resetClock();};
   private end=()=>{this.interacting=false;this.resetClock();};
   private wheel=()=>{this.wheelUntil=performance.now()+120;};
   advance(time:number) {
-    if(this.interacting || document.hidden) return false;
+    if(this.paused || this.interacting || document.hidden) return false;
     const elapsed=Math.max(0,time-Math.max(this.lastFrame??time,this.wheelUntil));
     this.lastFrame=time;
     if(elapsed) {

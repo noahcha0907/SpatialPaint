@@ -3,7 +3,10 @@ import { Color } from 'three';
 import { addGalleryModel, galleryModel, readGallery, removeGalleryModel, type GalleryEntry, type GalleryItem } from './gallery-collection.ts';
 import { galleryExamples, loadGalleryExample } from './gallery-examples.ts';
 import { GalleryLab } from './gallery-lab.tsx';
-import { exampleHidden, hideExample, readBackdrop, saveBackdrop, saveLook, type Backdrop } from './gallery-look.ts';
+import { exampleHidden, hideExample, readBackdrop, readLook, readScene, saveBackdrop, saveLook, saveScene, type Backdrop, type GalleryScene } from './gallery-look.ts';
+import { openLabFile, saveLabFile } from './gallery-file.ts';
+import { checkFragment } from './gallery-shaders.ts';
+import { download } from './persistence.ts';
 import { GalleryRenderer } from './gallery-renderer.ts';
 import { BackgroundPicker } from './background-picker.tsx';
 import { Icon } from './icons.tsx';
@@ -36,6 +39,14 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
   const [loadingExamples,setLoadingExamples]=useState(true);
   const [error,setError]=useState(''),[sessionOnly,setSessionOnly]=useState(false);
   const [backdrop,setBackdrop]=useState(readBackdrop);
+  const [paused,setPaused]=useState(false),[downloading,setDownloading]=useState(false);
+  const [sceneEdits,setSceneEdits]=useState(new Map<GalleryEntry['id'],GalleryScene>());
+  const storedScenes=useMemo(()=>{
+    const map=new Map<GalleryEntry['id'],GalleryScene>();
+    for(const item of items) {const scene=readScene(item);if(scene) map.set(item.id,scene);}
+    return map;
+  },[items]);
+  const scenes=useMemo(()=>new Map([...storedScenes,...sceneEdits]),[storedScenes,sceneEdits]);
   const gridScroll=useRef(0);
   const [colorOpen,setColorOpen]=useState(false);
   const colorMenu=useRef<HTMLDivElement>(null),colorButton=useRef<HTMLButtonElement>(null);
@@ -44,6 +55,8 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
   const addButton=useRef<HTMLButtonElement>(null),lastSelected=useRef<GalleryEntry['id']|null>(null);
   const lifetime=useRef<AbortController|null>(null),queue=useRef(Promise.resolve());
   const index=items.findIndex(item=>item.id===selected),current=items[index];
+  const scene=(current && scenes.get(current.id))??{color:background,backdrop};
+  const backgroundLabel=current?'Painting background':'Gallery background';
 
   useEffect(()=>{
     const job=new AbortController();lifetime.current=job;
@@ -72,7 +85,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     const engine=new GalleryRenderer(view);display.current=engine;
     return ()=>{display.current=null;engine.dispose();};
   },[view]);
-  useLayoutEffect(()=>{display.current?.setBackground(background,backdrop);},[view,background,backdrop]);
+  useLayoutEffect(()=>{display.current?.setBackground(scene.color,scene.backdrop);},[view,scene.color,scene.backdrop]);
   useEffect(()=>{
     if(!colorOpen) return;
     const outside=(e:PointerEvent)=>{if(!colorMenu.current?.contains(e.target as Node)) setColorOpen(false);};
@@ -82,8 +95,9 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
   useLayoutEffect(()=>{
     const surfaces=new Map<string,HTMLElement>();
     for(const el of host.current!.querySelectorAll<HTMLElement>('[data-painting]')) surfaces.set(el.dataset.painting!,el);
-    display.current?.setViews(items,surfaces,selected);
-  },[view,items,selected]);
+    display.current?.setViews(items,surfaces,selected,scenes);
+  },[view,items,selected,scenes]);
+  useLayoutEffect(()=>{display.current?.setPaused(paused);},[view,paused,selected]);
   useLayoutEffect(()=>{
     display.current?.setHand(hand);
   },[hand,selected]);
@@ -114,11 +128,22 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
       for(const file of files) {
         if(job.signal.aborted) return;
         try {
-          if(!/\.chacad$/i.test(file.name)) throw Error('Choose a .chacad painting.');
           setLoading('Adding '+file.name+'…');
-          const {graph,settings}=await openPainting(file,job.signal);
+          let model;
+          if(/\.chalab$/i.test(file.name)) {
+            const edition=await openLabFile(file,job.signal);
+            const custom=new Set(edition.lab.look.filter(b=>b.effect==='custom').map(b=>b.code));
+            for(const code of custom) {
+              const message=checkFragment(view.renderer.getContext() as WebGL2RenderingContext,code);
+              if(message) throw Error('Custom shader: '+message);
+            }
+            model=edition;
+          } else if(/\.chacad$/i.test(file.name)) {
+            const {graph,settings}=await openPainting(file,job.signal);
+            model=galleryModel(graph,file.name,readBackgrounds(settings.view?.backgrounds).space,settings.layers);
+          } else throw Error('Choose a .chacad or .chalab painting.');
           job.signal.throwIfAborted();
-          const item=await addGalleryModel(galleryModel(graph,file.name,readBackgrounds(settings.view?.backgrounds).space,settings.layers));
+          const item=await addGalleryModel(model);
           if(job.signal.aborted) return;
           setImports(list=>[...list,item]);if(item.id<0) setSessionOnly(true);
         } catch(e) {
@@ -129,7 +154,29 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
       setError(errors.join('\n'));setLoading('');
     });
   }
-  function select(id:GalleryEntry['id']|null) {setSelected(id);setHand(false);setColorOpen(false);}
+  function select(id:GalleryEntry['id']|null) {
+    setSelected(id);setHand(false);setColorOpen(false);
+    setPaused(items.find(item=>item.id===id)?.lab?.view.paused??false);
+  }
+  function changeScene(next:GalleryScene) {
+    if(current) {
+      if(!saveScene(current.id,next)) setSessionOnly(true);
+      setSceneEdits(prev=>new Map(prev).set(current.id,next));
+    } else {
+      if(next.color!==background) onBackgroundChange(next.color);
+      if(next.backdrop!==backdrop) {setBackdrop(next.backdrop);if(!saveBackdrop(next.backdrop)) setSessionOnly(true);}
+    }
+  }
+  async function exportLab() {
+    const pose=display.current?.snapshot(),job=lifetime.current;
+    if(!current || !pose || !job || downloading) return;
+    setDownloading(true);setError('');
+    try {
+      const file=await saveLabFile(current,{look:readLook(current.id,current.lab?.look),scene,view:pose});
+      if(!job.signal.aborted) download(file,current.name,'.chalab');
+    } catch(e) {if(!job.signal.aborted) setError(e instanceof Error?e.message:'Could not save the lab file.');}
+    finally {if(!job.signal.aborted) setDownloading(false);}
+  }
   function step(delta:number) {
     if(items.length>1 && index>=0) select(items[(index+delta+items.length)%items.length].id);
   }
@@ -152,7 +199,7 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
     try {
       if(typeof current.id==='number') await removeGalleryModel(current.id);
       else if(!hideExample(current.id)) setSessionOnly(true);
-      saveLook(current.id,null);
+      saveLook(current.id,null);saveScene(current.id,null);
       if(lifetime.current?.signal.aborted) return;
       setExamples(list=>list.filter(item=>item.id!==current.id));
       setImports(list=>list.filter(item=>item.id!==current.id));select(null);
@@ -170,7 +217,8 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
         <button type="button" aria-label="Previous painting" title="Previous painting (←)" disabled={items.length<2} onClick={()=>step(-1)}><Icon name="previous"/></button>
         <span className="gallery-position">{index+1} / {items.length}</span>
         <button type="button" aria-label="Next painting" title="Next painting (→)" disabled={items.length<2} onClick={()=>step(1)}><Icon name="next"/></button>
-        <span className="line"/><button type="button" aria-label="Remove from gallery" title="Remove from gallery" onClick={remove}><Icon name="remove"/></button>
+        <span className="line"/><button type="button" aria-label="Download .chalab" title="Download .chalab" disabled={downloading} onClick={exportLab}><Icon name="download"/></button>
+        <button type="button" aria-label="Remove from gallery" title="Remove from gallery" onClick={remove}><Icon name="remove"/></button>
       </> : <>
         <span className="editor-title"><Icon name="gallery"/>Gallery</span><span className="line"/>
         <button type="button" ref={addButton} onClick={()=>picker.current?.click()}><Icon name="add"/>Add paintings</button>
@@ -179,20 +227,20 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
       <div className="menu-anchor" ref={colorMenu} onBlur={e=>{
         if(!e.currentTarget.contains(e.relatedTarget)) setColorOpen(false);
       }}>
-        <button ref={colorButton} type="button" className="background-button" title="Gallery background"
-          aria-label="Gallery background" aria-expanded={colorOpen} onClick={()=>setColorOpen(open=>!open)}>
-          <i style={{background}}/>
+        <button ref={colorButton} type="button" className="background-button" title={backgroundLabel}
+          aria-label={backgroundLabel} aria-expanded={colorOpen} onClick={()=>setColorOpen(open=>!open)}>
+          <i style={{background:scene.color}}/>
         </button>
-        {colorOpen && <BackgroundPicker color={background} original={defaultBackgrounds.space}
-          label="Gallery background" onChange={onBackgroundChange}>
-          <label className="lab-row">Backdrop<select aria-label="Background effect" value={backdrop}
-            onChange={e=>{const next=e.target.value as Backdrop;setBackdrop(next);if(!saveBackdrop(next)) setSessionOnly(true);}}>
+        {colorOpen && <BackgroundPicker color={scene.color} original={current?.background??defaultBackgrounds.space}
+          label={backgroundLabel} onChange={color=>changeScene({...scene,color})}>
+          <label className="lab-row">Backdrop<select aria-label="Background effect" value={scene.backdrop}
+            onChange={e=>changeScene({...scene,backdrop:e.target.value as Backdrop})}>
             <option value="solid">Solid</option><option value="spotlight">Spotlight</option><option value="grain">Fine grain</option>
           </select></label>
         </BackgroundPicker>}
       </div>
       <button type="button" aria-label="Return to editor" title="Return to editor" onClick={onExit}><Icon name="close"/></button>
-      <input type="file" ref={picker} hidden multiple accept=".chacad" aria-label="Gallery files"
+      <input type="file" ref={picker} hidden multiple accept=".chacad,.chalab" aria-label="Gallery files"
         onChange={e=>{add(Array.from(e.target.files??[]));e.target.value='';}}/>
     </GlassToolbar>
     {(loading || loadingExamples || sessionOnly) && <div className="gallery-status" role="status">{loading || (loadingExamples?'Opening examples…':'Browser storage is limited. Some paintings are available for this session only.')}</div>}
@@ -205,18 +253,20 @@ export function Gallery({view,background,onBackgroundChange,onExit}:{
       <LiquidToolRail className="spatial-tools" label="Preview navigation" activeIndex={hand?1:0}>
         <button type="button" title="Rotate preview" aria-label="Rotate preview" aria-pressed={!hand} onClick={()=>setHand(false)}><Icon name="orbit"/></button>
         <button type="button" title="Pan preview" aria-label="Pan preview" aria-pressed={hand} onClick={()=>setHand(true)}><Icon name="pan"/></button>
+        <button type="button" title={paused?'Resume rotation':'Pause rotation'} aria-label={paused?'Resume rotation':'Pause rotation'}
+          onClick={()=>setPaused(value=>!value)}><Icon name={paused?'play':'pause'}/></button>
       </LiquidToolRail>
     </div> : <div className="gallery-grid" ref={grid} onScroll={e=>{gridScroll.current=e.currentTarget.scrollTop;view.request();}} style={{
       color:captionColor(background),
       gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,
       gridAutoRows:`${100/Math.max(1,Math.ceil(Math.min(items.length,6)/cols))}%`,
     }}>
-      {items.map(item=><button type="button" className="gallery-tile" key={item.id} data-entry={item.id}
+      {items.map(item=><button type="button" className="gallery-tile" key={item.id} data-entry={item.id} style={{color:captionColor(scenes.get(item.id)?.color??item.background)}}
         aria-label={'Preview '+item.name} onClick={()=>select(item.id)}>
         <span className="gallery-surface" data-painting={item.id}/><span className="gallery-caption">{item.name}</span>
       </button>)}
       {!items.length && !loading && !loadingExamples && <button type="button" className="gallery-empty" onClick={()=>picker.current?.click()}>
-        <Icon name="open"/>Drop .chacad paintings here</button>}
+        <Icon name="open"/>Drop .chacad or .chalab paintings here</button>}
     </div>}
   </section>;
 }

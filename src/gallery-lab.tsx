@@ -9,7 +9,7 @@ import { bandCount, bandPercent } from './shade-depth.ts';
 
 export function GalleryLab({item,gl,onChange}:{item:GalleryEntry;gl:WebGL2RenderingContext;onChange:(look:GalleryLook)=>void}) {
   const bands=useMemo(()=>availableBands(item),[item]);
-  const [look,setLook]=useState(()=>readLook(item.id));
+  const [look,setLook]=useState(()=>readLook(item.id,item.lab?.look));
   const [targets,setTargets]=useState<number[]>(Array.from({length:bandCount},(_,i)=>i));
   const [open,setOpen]=useState(()=>window.innerWidth>640),[wheel,setWheel]=useState(false);
   const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[error,setError]=useState('');

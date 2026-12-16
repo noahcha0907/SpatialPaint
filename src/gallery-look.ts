@@ -13,6 +13,12 @@ export type MaterialLevel='farColor'|keyof typeof finishes.matte;
 export const levelMax:Record<MaterialLevel,number>={farColor:100,ambient:150,diffuse:150,specular:200,gloss:100,opacity:100};
 export type GalleryLook=BandLook[];
 export type Backdrop='solid'|'spotlight'|'grain';
+export type GalleryScene={color:string;backdrop:Backdrop};
+export function isScene(scene:unknown):scene is GalleryScene {
+  if(!scene || typeof scene!=='object') return false;
+  const {color,backdrop}=scene as GalleryScene;
+  return typeof color==='string' && /^#[0-9a-f]{6}$/i.test(color) && ['solid','spotlight','grain'].includes(backdrop);
+}
 export const shaderTemplate=`precision highp float;
 uniform vec2 u_resolution;
 uniform float u_time;
@@ -70,12 +76,8 @@ export function saveLook(id:GalleryEntry['id'],look:GalleryLook|null) {
   if(typeof id==='number' && id<0) {session.set('look.'+id,value);return false;}
   return write('look.'+id,value);
 }
-export function readLook(id:GalleryEntry['id']):GalleryLook {
-  let stored:Partial<BandLook>[]=[];
-  try {
-    const parsed:unknown=JSON.parse(read('look.'+id)??'null');
-    if(Array.isArray(parsed)) stored=parsed;
-  } catch { /* use the original surface */ }
+export function normalizeLook(raw:unknown):GalleryLook {
+  const stored:Partial<BandLook>[]=Array.isArray(raw)?raw:[];
   return Array.from({length:bandCount},(_,i)=>{
     const s=stored[i],out=plainBand();
     if(!s) return out;
@@ -91,6 +93,22 @@ export function readLook(id:GalleryEntry['id']):GalleryLook {
     }
     return out;
   });
+}
+export function readLook(id:GalleryEntry['id'],fallback?:GalleryLook):GalleryLook {
+  try {return normalizeLook(JSON.parse(read('look.'+id)??'null')??fallback);}
+  catch {return normalizeLook(fallback);}
+}
+export function readScene(item:GalleryEntry):GalleryScene|undefined {
+  try {
+    const scene=JSON.parse(read('scene.'+item.id)??'null');
+    if(isScene(scene)) return scene;
+  } catch { /* use the saved painting */ }
+  return item.lab?.scene;
+}
+export function saveScene(id:GalleryEntry['id'],scene:GalleryScene|null) {
+  const key='scene.'+id,value=scene?JSON.stringify(scene):null;
+  if(typeof id==='number' && id<0) {session.set(key,value);return false;}
+  return write(key,value);
 }
 export function readBackdrop():Backdrop {
   const saved=read('backdrop');return saved==='spotlight'||saved==='grain'?saved:'solid';

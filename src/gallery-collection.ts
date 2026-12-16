@@ -1,10 +1,12 @@
 import { Box3, Vector3 } from 'three';
 import type { PaintingLayers } from './layers.ts';
 import { shapes, type Graph, type MarkShape } from './graph.ts';
-import { artworkBounds, type ArtworkBounds } from './turntable.ts';
+import { artworkBounds, type ArtworkBounds, type TurntableView } from './turntable.ts';
+import type { GalleryLook, GalleryScene } from './gallery-look.ts';
 
-export type GalleryBatch={kind:MarkShape|'link';stride:number;data:Float32Array;frame?:number[]};
-export type GalleryModel={name:string;background:string;bounds:ArtworkBounds;batches:GalleryBatch[]};
+export type GalleryBatch={kind:MarkShape|'link';stride:number;data:Float32Array<ArrayBuffer>;frame?:number[]};
+export type GalleryLabSettings={look:GalleryLook;scene:GalleryScene;view:TurntableView};
+export type GalleryModel={name:string;background:string;bounds:ArtworkBounds;batches:GalleryBatch[];lab?:GalleryLabSettings};
 export type GalleryItem=GalleryModel & {id:number};
 export type GalleryEntry=GalleryModel & {id:number|string};
 

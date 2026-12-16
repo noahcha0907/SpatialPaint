@@ -7,6 +7,9 @@ import { galleryModel } from '../src/gallery-collection.ts';
 import { galleryExamples } from '../src/gallery-examples.ts';
 import { openPainting } from '../src/painting-file.ts';
 import { TurntableFraming } from '../src/turntable.ts';
+import { openLabFile, saveLabFile } from '../src/gallery-file.ts';
+import { plainBand } from '../src/gallery-look.ts';
+import { unpackFile } from '../src/painting-file.ts';
 
 test('the default gallery ships both spatial paintings in order without embedded reference photos',async()=>{
   assert.deepEqual(galleryExamples.map(example=>example.name),['Example 1','Example 2']);
@@ -92,4 +95,33 @@ test('gallery color depth uses world-space particle centers, including sculpt an
   const {near,inverseSpan}=particleDepthRange(layered);
   assert.ok(Math.abs(near+10)<1e-6);
   assert.ok(Math.abs(inverseSpan-.01)<1e-6);
+});
+
+test('a portable lab edition round-trips displayed geometry, layer frames, shader bands, backdrop and paused framing',async()=>{
+  const g=new Graph();g.name='Blue study';
+  const a=g.add(12,21,32,3,'prism',.3),b=g.add(42,51,72,6,'star',.9);
+  g.connect(a,b,1.5);g.sculptDepth(a,55);
+  const model=galleryModel(g,'blue.chacad','#010203');
+  model.batches[1].frame=[0,0,-1,0,0,1,0,0,1,0,0,0,11,12,13,1];
+  const look=Array.from({length:5},plainBand);
+  look[1]={...look[1],effect:'custom',code:'void main(){gl_FragColor=vec4(1.);}',space:'particle',color:'#88ccdd',finish:'glass',opacity:38,farColor:61};
+  const lab={look,scene:{color:'#aabbcc',backdrop:'spotlight'},view:{eye:[4,5,6],target:[1,2,3],zoom:2.5,paused:true}};
+  const restored=await openLabFile(await saveLabFile(model,lab));
+  assert.deepEqual(restored.lab,lab);
+  assert.equal(restored.name,model.name);assert.equal(restored.background,model.background);
+  assert.deepEqual(restored.bounds,model.bounds);
+  assert.deepEqual(restored.batches,model.batches);
+  assert.deepEqual((await openLabFile(await saveLabFile(restored,lab))).batches,model.batches);
+});
+
+test('lab import accepts an empty edition and rejects invalid or incomplete packages',async()=>{
+  const model=galleryModel(new Graph(),'Empty.chacad','#000000');
+  const lab={look:Array.from({length:5},plainBand),scene:{color:'#112233',backdrop:'solid'},view:{eye:[0,0,1],target:[0,0,0],zoom:1,paused:false}};
+  const file=await unpackFile(await saveLabFile(model,lab));
+  assert.deepEqual((await openLabFile(file)).batches,[]);
+  await assert.rejects(openLabFile(new Blob(['CHALAB02'])),/version/);
+  await assert.rejects(openLabFile(file.slice(0,16)),/Incomplete/);
+  await assert.rejects(openLabFile(new Blob([file,'!'])),/Unexpected/);
+  await assert.rejects(openLabFile(await saveLabFile(model,{...lab,view:{...lab.view,zoom:0}})),/settings/);
+  await assert.rejects(openLabFile(await saveLabFile(model,{...lab,scene:{...lab.scene,color:'bad'}})),/settings/);
 });

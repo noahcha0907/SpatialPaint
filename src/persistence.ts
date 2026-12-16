@@ -37,9 +37,9 @@ export function remember(file:Blob) {
   pendingSave=save.catch(()=>{});
   return save;
 }
-export function download(file:Blob,name:string) {
+export function download(file:Blob,name:string,extension:'.chacad'|'.chalab'='.chacad') {
   const url=URL.createObjectURL(file);
   const a=document.createElement('a');
-  a.href=url; a.download=(name.trim() || 'Untitled')+'.chacad'; a.click();
+  a.href=url; a.download=(name.trim() || 'Untitled')+extension; a.click();
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 }

@@ -182,11 +182,11 @@ footer .line{height:11px;margin:0}.status-tool {display:flex;align-items:center;
 .gallery-name {min-width:0;font-weight:550}
 .gallery-position {white-space:nowrap;color:var(--glass-muted);font-variant-numeric:tabular-nums}
 .gallery-grid {position:relative;display:grid;flex:1;min-height:0;min-width:0;overflow:hidden}
-.gallery-tile,.gallery-tile:hover {position:relative;display:grid;grid-template-rows:minmax(0,1fr) min(24px,20%);gap:0;
+.gallery-tile,.gallery-tile:hover {position:relative;display:grid;grid-template-rows:minmax(0,1fr);gap:0;
   align-items:stretch;justify-content:stretch;min-width:0;min-height:0;height:auto;border:0;border-radius:0;padding:0;background:transparent;color:inherit;overflow:hidden}
 .gallery-tile:focus-visible {outline:2px solid currentColor;outline-offset:-2px;z-index:1}
 .gallery-surface {display:block;min-height:0;min-width:0;margin:1px}
-.gallery-caption {display:block;justify-self:start;align-self:center;max-width:calc(100% - 16px);margin:0 8px;font-size:12px}
+.gallery-caption {position:absolute;left:8px;bottom:5px;max-width:calc(100% - 16px);font-size:12px}
 .gallery-empty {position:absolute;inset:0;margin:auto;width:max-content;height:40px;border:1px dashed #62676d;padding:0 14px;color:#cdd2d6}
 .gallery-empty:not(:hover) {background:#2b2e31}
 .gallery-status,.gallery-error {background:#2a2d30;padding:5px 9px;font-size:12px}

@@ -1,6 +1,6 @@
 import { Color, CustomBlending, InstancedInterleavedBuffer, NormalBlending, OneFactor, OrthographicCamera, Scene, Vector2, Vector3, Vector4, type IUniform, type WebGLRenderer } from 'three';
 import type { GalleryEntry } from './gallery-collection.ts';
-import { particleDepthRange, readLook, type Backdrop, type GalleryLook } from './gallery-look.ts';
+import { particleDepthRange, readLook, type Backdrop, type GalleryLook, type GalleryScene } from './gallery-look.ts';
 import { GalleryGlass } from './gallery-glass.ts';
 import { GalleryPatterns, effectSource, labFragment } from './gallery-shaders.ts';
 import { solidMesh } from './solids.ts';
@@ -23,7 +23,7 @@ class GalleryArtwork {
       artScale:{value:1/Math.max(1,b.maxX-b.minX+.15*(b.maxZ-b.minZ),b.maxY-b.minY+.1*(b.maxZ-b.minZ))},
       depthRange:{value:new Vector2(depth.near,depth.inverseSpan)},materialPass:{value:0},illumination:{value:[]},surface:{value:[]},
       tints:{value:[]},mapped:{value:[]},localSpace:{value:[]}};
-    this.setLook(readLook(item.id));
+    this.setLook(readLook(item.id,item.lab?.look));
     const count=item.batches.reduce((total,b)=>total+b.data.length/b.stride,0);
     for(const {kind,data,stride,frame} of item.batches) {
       const buffer=new InstancedInterleavedBuffer(data,stride);
@@ -47,6 +47,7 @@ class GalleryArtwork {
   updateTextures(patterns:GalleryPatterns,renderer:WebGLRenderer,time:number,mouse:Vector2) {
     this.sources.forEach((source,i)=>{if(source) this.uniforms['map'+i].value=patterns.texture(renderer,source,time,mouse);});
   }
+  get hasPattern() {return this.sources.some(Boolean);}
   draw(renderer:WebGLRenderer,camera:OrthographicCamera,glass:GalleryGlass|null) {
     const pass=(mode:0|1|2,depthOnly=false)=>{
       this.uniforms.materialPass.value=mode;
@@ -73,7 +74,7 @@ class GalleryArtwork {
   }
 }
 
-type Tile={item:GalleryEntry;surface:HTMLElement};
+type Tile={item:GalleryEntry;surface:HTMLElement;color:Color;backdrop:Backdrop};
 export class GalleryRenderer {
   private studio:StudioRenderer;
   private artwork=new Map<GalleryEntry['id'],GalleryArtwork>();
@@ -94,14 +95,16 @@ export class GalleryRenderer {
     this.glass=extensions.has('EXT_color_buffer_float')||extensions.has('EXT_color_buffer_half_float')?new GalleryGlass():null;
     document.addEventListener('visibilitychange',this.wake);
   }
-  setViews(items:GalleryEntry[],surfaces:Map<string,HTMLElement>,selected:GalleryEntry['id']|null) {
-    this.tiles=items.flatMap(item=>{
-      const surface=surfaces.get(String(item.id));return surface?[{item,surface}]:[];
+  setViews(items:GalleryEntry[],surfaces:Map<string,HTMLElement>,selected:GalleryEntry['id']|null,scenes:Map<GalleryEntry['id'],GalleryScene>) {
+    this.tiles=items.flatMap<Tile>(item=>{
+      const surface=surfaces.get(String(item.id)),scene=scenes.get(item.id);
+      return surface?[{item,surface,color:new Color(scene?.color??item.background),backdrop:scene?.backdrop??'solid'}]:[];
     });
     const tile=selected!==null?this.tiles[0]:undefined;
     if(this.selected!==selected || this.detail?.surface!==tile?.surface) {
       this.detail?.dispose();
       this.detail=tile ? new Turntable(new TurntableFraming(tile.item.bounds),tile.surface,this.studio.request) : undefined;
+      if(tile?.item.lab) this.detail?.restore(tile.item.lab.view);
       this.selected=selected;this.mouse.set(.5,.5);
     }
     this.wake();
@@ -109,11 +112,14 @@ export class GalleryRenderer {
   setLook(id:GalleryEntry['id'],look:GalleryLook) {this.artwork.get(id)?.setLook(look);this.studio.request();}
   setMouse(x:number,y:number) {this.mouse.set(x,y);}
   setHand(hand:boolean) {this.detail?.setHand(hand);}
+  setPaused(paused:boolean) {this.detail?.setPaused(paused);}
+  snapshot() {return this.detail?.snapshot();}
   setBackground(color:string,style:Backdrop) {this.background.set(color);this.backdrop=style;this.studio.request();}
   private wake=()=>{this.lastFrame=undefined;this.studio.request();};
   private draw=(renderer:WebGLRenderer,canvas:DOMRect,time:number)=>{
     if(document.hidden) return false;
-    this.detail?.advance(time);
+    const rotating=this.detail?.advance(time)??true;
+    let animated=false;
     if(!this.detail) this.angle=(this.angle+radiansPerSecond*(time-(this.lastFrame??time))/1000)%(2*Math.PI);
     this.lastFrame=time;
     renderer.setViewport(0,0,canvas.width,canvas.height);
@@ -122,7 +128,7 @@ export class GalleryRenderer {
     renderer.setScissorTest(true);
     const visible=new Set<GalleryEntry['id']>();
     const clip=this.detail?canvas:this.tiles[0]?.surface.closest('.gallery-grid')?.getBoundingClientRect()??canvas;
-    for(const {item,surface} of this.tiles) {
+    for(const {item,surface,color,backdrop} of this.tiles) {
       const r=surface.getBoundingClientRect();
       const left=Math.max(r.left,clip.left,canvas.left),right=Math.min(r.right,clip.right,canvas.right);
       const top=Math.max(r.top,clip.top,canvas.top),bottom=Math.min(r.bottom,clip.bottom,canvas.bottom);
@@ -131,16 +137,21 @@ export class GalleryRenderer {
       let art=this.artwork.get(item.id);
       if(!art) {art=new GalleryArtwork(item);this.artwork.set(item.id,art);}
       art.updateTextures(this.patterns,renderer,time,this.mouse);
+      animated ||= art.hasPattern;
       const camera=this.detail?.camera??this.camera;
       if(!this.detail) art.framing.face(camera,this.angle);
       art.framing.fit(camera,r.width,r.height);
       renderer.setViewport(r.left-canvas.left,canvas.bottom-r.bottom,r.width,r.height);
       renderer.setScissor(left-canvas.left,canvas.bottom-bottom,right-left,bottom-top);
+      if(!this.detail) {
+        renderer.setClearColor(color);renderer.clear();
+        this.patterns.drawBackdrop(renderer,backdrop,color);
+      }
       art.draw(renderer,camera,this.glass);
     }
     for(const [id,art] of this.artwork) if(!visible.has(id)) {art.dispose();this.artwork.delete(id);}
     this.patterns.releaseUnused(time);
-    return this.tiles.length>0;
+    return visible.size>0 && (rotating || animated);
   };
   dispose() {
     this.detail?.dispose();this.patterns.dispose();this.glass?.dispose();
